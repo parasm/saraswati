@@ -480,27 +480,6 @@
   font-size: var(--t-ui);
 }
 
-.ripple {
-  width: 0.625rem;
-  height: 0.625rem;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: accent 1.8s ease-in-out infinite;
-}
-
-@keyframes accent {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--accent-line);
-    opacity: 0.65;
-  }
-  50% {
-    box-shadow: 0 0 0 0.4375rem transparent;
-    opacity: 1;
-  }
-}
-
 /* --- thinking ---------------------------------------------------------------------------------- */
 
 .thinking {
@@ -1326,4 +1305,15 @@
   align-items: center;
   gap: var(--s-3);
   padding: 0.4375rem 0.5625rem;
+}
+
+.empty-strings {
+  max-width: 18rem;
+  margin: -0.125rem 0 0.125rem;
+  -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent);
+  mask-image: linear-gradient(90deg, #000 40%, transparent);
+}
+
+:root[data-short='true'] .empty-strings {
+  display: none;
 }

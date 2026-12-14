@@ -105,7 +105,7 @@ md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
 md.renderer.rules.image = (tokens, index) => {
   const token = tokens[index];
   if (!token) return '';
-  const src = token.attrGet('src') ?? '';
+  const src = String(token.attrGet('src') ?? '');
   const alt = escapeHtml(token.content || 'image');
   if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) {
     return `<img src="${escapeHtml(src)}" alt="${alt}" />`;

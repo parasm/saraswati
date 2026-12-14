@@ -8,7 +8,9 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "lint": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tests/tsconfig.json",
     "preview": "vite preview",
+    "pretest:ui": "npm run build",
     "test:ui": "playwright test --project=ui",
+    "prescreenshots": "npm run build",
     "screenshots": "playwright test --project=screenshots"
   },
   "dependencies": {

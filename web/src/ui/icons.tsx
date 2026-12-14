@@ -147,21 +147,27 @@ export const IconSun = make(
 );
 export const IconMoon = make(<path d="M16 11.500A6.500 6.500 0 0 1 8.500 4a6.500 6.500 0 1 0 7.500 7.500Z" />);
 
-/** The Saraswati mark: an arch with a flame. */
+/**
+ * The mark: an abstract lotus, five petals over two lines of water. The centre petal is saffron;
+ * the others take the theme's petal colour (moonlit white in the dark theme, white with an ink
+ * edge in the light one).
+ */
 export function LotusMark({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <path
-        d="M6 25V14.500C6 8.700 10.500 5 16 5s10 3.700 10 9.500V25M4.500 26h23"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.200"
-        strokeLinecap="round"
-      />
-      <path
-        d="M16 12.500c.6 2.700 4 4.200 4 7.700a4 4 0 0 1-8 0c0-1.700.8-2.700 1.700-3.600.3 1.100.9 1.700 1.500 1.900-.5-2.100-.2-4.200.8-6Z"
-        fill="var(--accent)"
-      />
+      <g fill="var(--petal)" stroke="var(--petal-edge)" strokeWidth="0.9" strokeLinejoin="round">
+        <path d="M16 22.5C9.9 23.3 5.3 21 3 16.3c5.200-.5 10 1.700 13 6.200Z" opacity="0.78" />
+        <path d="M16 22.5c6.100.8 10.700-1.500 13-6.200-5.200-.5-10 1.700-13 6.200Z" opacity="0.78" />
+        <path d="M16 22.3C11 20.6 7.700 16.400 7.700 11c4.200 1.300 7.200 5.400 8.300 11.300Z" />
+        <path d="M16 22.3c5-1.700 8.300-5.900 8.300-11.300-4.200 1.300-7.200 5.400-8.300 11.300Z" />
+      </g>
+      <path d="M16 5c3.700 4.900 3.700 11.300 0 17.300C12.300 16.300 12.300 9.900 16 5Z" fill="var(--accent)" />
+      <path d="M9 26.5h14M12.500 29h7" stroke="var(--accent)" strokeWidth="1.3" strokeLinecap="round" fill="none" opacity="0.85" />
     </svg>
   );
+}
+
+/** Four thin parallel lines, after the strings of a veena. A quiet divider. */
+export function Strings({ className }: { className?: string }) {
+  return <span className={`strings${className ? ` ${className}` : ''}`} aria-hidden="true" />;
 }

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { appStore, findModel, navigate, refreshModels, useLive, type Layout } from '../lib/app';
 import { describeError } from '../lib/api';
 import { tokens } from '../lib/format';
 import { useStore } from '../lib/store';
-import { LotusMark, IconChevron, IconMenu, IconPlus } from '../ui/icons';
+import { IconChevron, IconMenu, IconPlus, LotusMark, Strings } from '../ui/icons';
 import { Banner, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
@@ -300,7 +300,7 @@ function ThreadBody(props: {
   conv: ConvState | undefined;
   onEdit: (seq: number, text: string, images: string[]) => void;
   onRegenerate: () => void;
-  emptyState: React.ReactNode;
+  emptyState: ReactNode;
 }) {
   const { conv, conversationId } = props;
   const models = useStore(appStore, (s) => s.models);
@@ -424,7 +424,8 @@ function EmptyState(props: { modelName: string | null; modelsError: string | nul
   return (
     <div className="empty" data-testid="empty-chat">
       <LotusMark className="empty-mark" />
-      <h2 className="empty-title">What are we working on?</h2>
+      <h2 className="empty-title">Ask, and learn.</h2>
+      <Strings className="empty-strings" />
       {props.modelsError && !models ? (
         <ErrorBanner message={`The model list could not be loaded. ${props.modelsError}`} onRetry={() => void refreshModels()} />
       ) : props.runtimeDown ? (

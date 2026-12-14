@@ -9,6 +9,10 @@ For me (the human):
 
 # Hearth: build brief for Claude Code
 
+> Revised 2026-12-14 at the owner's request: the product is now called Saraswati, sections 2 and
+> 3 state what was measured on this PC, and statements about a setup that no longer exists were
+> removed. The original text is in git history.
+
 You are running on my desktop PC. This file is the whole assignment. Read it to the end, then work through the phases in order. Keep going without waiting for me unless you reach something listed in section 9.
 
 ## 1. What I want, and why
@@ -29,24 +33,23 @@ Items 1 to 4 are **v1** and must work end to end in this run. Item 5 is **v2**: 
 
 | Question | Answer |
 |---|---|
-| OS for this run | Ubuntu 24.04 expected. Detect it. On Windows 11, keep the plan, use the Windows equivalents, and note differences in `docs/DECISIONS.md` |
+| OS for this run | Windows 10 Pro 22H2. It is the only OS on this PC. Keep the Rust portable anyway |
 | App name | Hearth |
-| Where Sauron lives | Unknown. Find it (section 7) |
+| Where Sauron lives | `C:\Users\paras\sauron` (source); installed copy in `%LOCALAPPDATA%\Programs\Sauron` |
 | Folders tools may read | `~/Documents`, `~/Downloads`, this project folder |
 | Folder tools may write | `~/hearth-workspace` (create it) |
 | Model download budget | 60 GB without asking |
 | Hugging Face token | Not set up yet |
-| sudo | I run sudo batches myself when you ask |
+| Admin rights | I run elevated batches myself when you ask. Nothing has needed one so far |
 | Network | Local only. No cloud models, no telemetry |
 | Lab modules | Fine-tuning: yes. Heretic: yes |
 
-## 3. What I know about this machine (verify all of it)
+## 3. What is known about this machine (measured 2026-12-13; re-measure with the probe)
 
-- Ryzen 7 7700X, Gigabyte B650 Gaming X AX, NVIDIA RTX 5060 Ti 16 GB. RAM and free disk are unknown: measure them.
-- Dual boot: Ubuntu 24.04 (likely a Wayland session) and Windows 11.
-- It doubles as the living-room media center and a remote ML box. Expect a desktop session on the TV, Docker containers for a media stack, Tailscale and SSH, and a CPU-only voice-control stack. An earlier build lived in `~/media-center-build/`.
-- Ports 8080, 8096, 7878, 8989, 9696 and 6767 may already be taken by that media stack. Check before binding anything; `llama-server` defaults to 8080.
-- Ollama may already be installed, and its service may have been pinned to CPU on purpose (section 6, Phase 3).
+- Windows 10 Pro 22H2, one interactive desktop session. No WSL distribution, no Docker.
+- Ryzen 7 9700X (8 cores, 16 threads, AVX-512), 32 GB DDR5, NVIDIA RTX 5060 Ti 16 GB (driver 621.01, CUDA 13.5), two NVMe SSDs (C: and an empty D:). Details in `docs/HARDWARE_REPORT.md`.
+- No model runtime was installed before this project. Ollama and llama.cpp are unpacked under `tools/` and started by the app.
+- Check that a port is free before binding anything, and always pass a port to `llama-server` explicitly.
 - This GPU generation needs PyTorch built for CUDA 12.8 or newer. Older wheels don't support it.
 - The desktop session uses some VRAM. Budget against *free* VRAM measured with the session running, not the 16 GB on the box.
 
@@ -55,8 +58,8 @@ Items 1 to 4 are **v1** and must work end to end in this run. Item 5 is **v2**: 
 1. **Check current docs before you install or choose anything.** Local-LLM tooling changes monthly and your training data is stale for it. Read each tool's official docs or release page now, and log version and source URL in `docs/DECISIONS.md`. Names and numbers in this brief are leads from December 2026, not facts to build on unverified.
 2. **Keep state on disk** so any session can resume: `docs/PLAN.md` (the phases below as checkboxes), `docs/PROGRESS.md` (append-only: what you did, the evidence, what's next, with a "Resume here" note kept at the top), `docs/DECISIONS.md` (choice, alternatives, reason, source). Commit to git at the end of each phase.
 3. **Prove each step.** Create `scripts/accept.sh` in Phase 0 and grow it with every phase. It is the definition of done (section 8). Paste real command output into `PROGRESS.md`. Don't weaken, skip or special-case a check to get a pass. If a check is wrong, fix it and record why.
-4. **Leave the rest of the machine alone.** No reboots, no driver changes, no changes to GRUB, the display manager, Docker, Tailscale or any existing service (including an existing Ollama service and Sauron) unless I approve. Don't stop GPU processes you didn't start. Install at user level where you can (rustup, a Node version manager, uv). Python lives in uv environments inside this repo, never system Python. Keep at least 15% of every disk free.
-5. **Installers and sudo.** Don't pipe a download into a shell: save the script, read it, then run it. Prefer installs that don't need root. Where root is unavoidable, collect the commands into `scripts/sudo-phaseN.sh`, explain each line, and ask me to run it. Carry on with everything that doesn't depend on it.
+4. **Leave the rest of the machine alone.** No reboots, no driver changes, no changes to boot settings, startup items or any existing service or program (including Sauron) unless I approve. Don't stop GPU processes you didn't start. Install at user level where you can (rustup, a Node version manager, uv). Python lives in uv environments inside this repo, never system Python. Keep at least 15% of every disk free.
+5. **Installers and admin rights.** Don't pipe a download into a shell: save the script, read it, then run it. Prefer installs that don't need admin rights. Where they are unavoidable, collect the commands into `scripts/admin-phaseN.ps1`, explain each line, and ask me to run it from an elevated PowerShell. Carry on with everything that doesn't depend on it.
 6. **Decide and record instead of asking.** Outside section 9, make the call and note it in `DECISIONS.md`.
 7. **Use subagents where work is independent**, for example landscape research alongside scaffolding, and a reviewer that hasn't seen the code being written. Keep system-level installs in the main thread, one at a time.
 
@@ -81,19 +84,19 @@ hearth/
 Why this shape:
 
 - **Everything important lives in `hearth-core` and is reachable from the CLI and the HTTP API.** A GUI can't be fully verified without a screen; a server and a CLI can. This is what makes a one-pass build checkable.
-- **One UI, two ways in.** `hearth-server` serves the web UI on `127.0.0.1`, and the Tauri app is a thin native shell around it. I often reach this PC from a laptop over Tailscale, so the same UI must also work in a browser. Remote access is off by default. If I turn it on, bind to the Tailscale interface only, require a token, and never listen on `0.0.0.0`.
+- **One UI, two ways in.** `hearth-server` serves the web UI on `127.0.0.1`, and the Tauri app is a thin native shell around it. I may reach this PC from a laptop over Tailscale (not installed yet), so the same UI must also work in a browser. Remote access is off by default. If I turn it on, bind to the Tailscale interface only, require a token, and never listen on `0.0.0.0`.
 - **Runtime-agnostic providers.** One trait over streaming chat with tool calls. Adapters: Ollama (native API, including pulls, loaded-model state and context settings), llama.cpp's `llama-server`, and any OpenAI-compatible URL. Custom GGUFs, fine-tunes and other servers then plug in without changes above the adapter.
 - **Rust for all logic, web tech only for rendering.** Chat needs streaming markdown, code highlighting and tables, which the web stack does well. Use React, Vite and TypeScript unless you record a reason to choose otherwise. Bundle every asset: no CDNs.
 
 Building blocks to consider (confirm current versions): tokio, axum, reqwest, serde, SQLite via rusqlite or sqlx, `rmcp` (the official Rust MCP SDK), `sysinfo` plus NVML bindings for live stats.
 
-Keep the Rust portable (gate OS-specific code with `cfg`) so it can build on Windows 11 later.
+Keep the Rust portable (gate OS-specific code with `cfg`) so it can build on other systems later.
 
 ## 6. Phases
 
 ### Phase 0: orient and scaffold
 
-- Detect OS and version, shell, whether a graphical session exists (X11 or Wayland), whether sudo needs a password, and what is already installed (Rust, Node, Python, uv, git, Docker, Ollama, llama.cpp).
+- Detect OS and version, shell, whether a graphical session exists, whether anything needs admin rights, and what is already installed (Rust, Node, Python, uv, git, Ollama, llama.cpp).
 - Create the git repo, the workspace skeleton, the `docs/` state files, a short `CLAUDE.md` (build, test and accept commands, gotchas you discover, pointers into `docs/`), and `scripts/accept.sh` with every check from section 8 present and failing or skipped.
 - **Done when** the empty workspace builds and `scripts/accept.sh v1` prints one line per check.
 
@@ -126,11 +129,10 @@ Sizing rule: weights file, plus KV cache at the chosen context, plus about 1 to 
 
 ### Phase 3: runtime, models, benchmarks
 
-- **Existing Ollama.** If Ollama is installed, inspect its service first (`systemctl cat ollama`). An earlier setup may have pinned it to CPU (for example `CUDA_VISIBLE_DEVICES=""`) so a voice assistant wouldn't take VRAM. If so, leave that service alone and run a separate GPU-enabled instance for Hearth on its own port (`OLLAMA_HOST`) as a user-level service.
-- **Fresh install.** Otherwise install the current stable release. Ollama's docs describe a manual tarball install and running `ollama serve` directly, so try a user-level setup before resorting to a sudo batch.
+- **Ollama.** Install the current stable release at user level: unpack the standalone archive and run `ollama serve` directly, with no installer and no service. If an Ollama that Hearth did not start is ever found answering, leave it alone and use it.
 - **Context length on purpose.** Ollama defaults to about 4k tokens on cards under 24 GiB, and input beyond the window is cut off, which breaks tool use. Its docs suggest 64k for agents. On 16 GB, choose per model the largest context that keeps it fully on GPU (`ollama ps` shows CONTEXT and PROCESSOR). Test `OLLAMA_KV_CACHE_TYPE=q8_0` as a way to afford more context.
 - **One loaded model at a time** by default on this card.
-- **llama.cpp.** Get a CUDA build for `llama-server`, `llama-quantize` and the Hugging Face to GGUF converter. v2 needs them and `llama-server` is the second provider. If the build needs root packages, batch them; v1 doesn't depend on it.
+- **llama.cpp.** Get a CUDA build for `llama-server`, `llama-quantize` and the Hugging Face to GGUF converter. v2 needs them and `llama-server` is the second provider. The prebuilt release archives need nothing installed; v1 doesn't depend on it.
 - **Benchmark each pulled model:** load time, time to first token, tokens per second at two context sizes, peak VRAM, fully on GPU or not, and a ten-case tool-calling test (valid call, right tool, right arguments). Store results in SQLite and `docs/BENCHMARKS.md`, and choose the default for each role from the numbers.
 - **Done when** `BENCHMARKS.md` has measured numbers for every installed model and names a default per role.
 
@@ -159,9 +161,9 @@ Be ambitious here. I want something I'd choose to use every day: empty, loading 
 - **Machine:** the hardware report, live VRAM, RAM and GPU use, what is loaded, other GPU users, "unload all".
 - **Tools:** built-in tools, MCP servers and Sauron actions with their permission tier, an allowed-folders editor, and the audit log.
 - **Settings:** providers, storage paths, remote access (off by default), theme and scale.
-- **Tauri shell:** window, tray icon, launcher entry, starts or attaches to `hearth-server`. On Linux with NVIDIA, Tauri's WebKitGTK webview can come up blank or crash. Tauri's "Linux Graphics Issues" page lists the fixes, including `__NV_DISABLE_EXPLICIT_SYNC=1` and `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Detect the problem and apply a fix only if needed.
+- **Tauri shell:** window, tray icon, launcher entry, starts or attaches to `hearth-server`. On Windows it uses the WebView2 runtime, which is already installed.
 - **Testing:** drive the UI in a headless browser against a real `hearth-server` and the small model. Save a screenshot of each screen to `docs/screenshots/` and look at them yourself. If a graphical session exists, launch the shell once and screenshot that too.
-- **Done when** `scripts/accept.sh v1` exits 0. If the shell can't be built because system packages are missing, the browser UI must still pass: put the packages in a sudo batch and mark the shell "pending".
+- **Done when** `scripts/accept.sh v1` exits 0. If the shell can't be built because something needs admin rights, the browser UI must still pass: put the steps in an admin batch and mark the shell "pending".
 
 **v1 gate.** Have a reviewer subagent compare the code with this brief and report only gaps that affect correctness (skip style). Fix them, commit, tag `v1`. Only then start Phase 7.
 
@@ -219,13 +221,12 @@ Record each model's licence and stay within it when modifying or fine-tuning.
 
 **MCP.** Hearth is an MCP client over stdio and streamable HTTP, using `rmcp`. Servers are declared in an `mcp.json` with the common `mcpServers` shape. Their tools are namespaced by server and start in the Ask tier. Include a tiny test server in the repo for the acceptance check.
 
-**Sauron.** I built a project called Sauron in earlier Claude Code sessions. It already performs actions on this computer. I can't describe its interface from memory, so find out:
+**Sauron.** Sauron is my keyboard launcher for Windows (Rust, egui), built in earlier Claude Code sessions. It already performs actions on this computer. Its interface is described in `docs/SAURON.md`:
 
-1. Use the path in section 2 if I gave one. Otherwise look for directories or git repos named like "sauron" (case-insensitive) under my home directory and the usual project folders, check user and system services and running containers, and look through Claude Code's own project history on this machine.
-2. It may be the voice and media-control stack from an earlier build, or related to it. Look in `~/media-center-build/` if that exists.
-3. Read its README, CLAUDE.md and entry points. Write `docs/SAURON.md`: what it does, how it is invoked, what it depends on, which actions are read-only and which change things.
-4. Integrate by the thinnest route. If it is already an MCP server, register it. If it has a CLI or HTTP API, wrap its actions in `bridges/sauron` as a small MCP server so Sauron itself stays untouched. Don't edit Sauron's code or restart its services without asking me.
-5. If you can't find it, don't guess. Ship the bridge as a stub behind the same interface, mark the check SKIP, and put "where is Sauron?" on the needs-me list.
+1. Its source is at the path in section 2; the installed copy runs at login.
+2. Read its README and entry points before changing the bridge. Keep `docs/SAURON.md` current: what it does, how it is invoked, what it depends on, which actions are read-only and which change things.
+3. Integrate by the thinnest route. If it is already an MCP server, register it. If it has a CLI or HTTP API, wrap its actions in `bridges/sauron` as a small MCP server so Sauron itself stays untouched. Don't edit Sauron's code or restart it without asking me.
+4. If it is ever missing, don't guess. Keep the bridge behind the same interface, mark the check SKIP, and put "where is Sauron?" on the needs-me list.
 
 ## 8. Acceptance: `scripts/accept.sh`
 
@@ -243,7 +244,7 @@ Record each model's licence and stay within it when modifying or fine-tuning.
 10. **mcp:** the test MCP server's tool is discovered and called through the agent loop.
 11. **sauron:** the bridge lists at least one action and one harmless action succeeds. SKIP only if Sauron wasn't found.
 12. **bench:** every installed model has benchmark rows.
-13. **ui:** in a headless browser against the real server: send a message and see it stream, approve and deny a tool card, switch models, and see fit badges on the Models screen. The Tauri shell bundle exists (SKIP only if blocked on a sudo batch).
+13. **ui:** in a headless browser against the real server: send a message and see it stream, approve and deny a tool card, switch models, and see fit badges on the Models screen. The Tauri shell bundle exists (SKIP only if blocked on an admin batch).
 14. **finetune-smoke:** as described in Phase 7.
 15. **heretic-smoke:** as described in Phase 7.
 16. **import:** a GGUF produced by the Lab appears in the model list and answers a prompt.
@@ -252,7 +253,7 @@ Record each model's licence and stay within it when modifying or fine-tuning.
 
 Collect these and ask once at a natural stopping point, not one at a time:
 
-- running a sudo batch;
+- running an elevated (admin) batch;
 - a Hugging Face token, or accepting a model's licence (the token goes in a git-ignored `.env`);
 - where Sauron lives, or any change to Sauron or to an existing service;
 - downloads beyond my budget;
@@ -279,10 +280,10 @@ Be plain about anything that doesn't work. "This part isn't done" is more useful
   - Context length: https://docs.ollama.com/context-length
   - Importing models: https://docs.ollama.com/import.md
   - OpenAI compatibility: https://docs.ollama.com/api/openai-compatibility.md
-  - Linux install: https://docs.ollama.com/linux.md
+  - Windows: https://docs.ollama.com/windows
 - llama.cpp: https://github.com/ggml-org/llama.cpp
 - llmfit: https://github.com/AlexsJones/llmfit
 - Unsloth docs: https://unsloth.ai/docs and Unsloth Studio: https://unsloth.ai/docs/new/studio
 - Heretic (archived): https://github.com/p-e-w/heretic and https://pypi.org/project/heretic-llm/
-- Tauri 2: https://v2.tauri.app and Linux graphics issues: https://v2.tauri.app/develop/debug/linux-graphics/
+- Tauri 2: https://v2.tauri.app
 - Rust MCP SDK: https://docs.rs/crate/rmcp and the MCP spec: https://modelcontextprotocol.io

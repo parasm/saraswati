@@ -484,3 +484,77 @@
   display: inline-block;
   vertical-align: -0.15em;
 }
+
+/* --- motifs ------------------------------------------------------------------------------------ */
+
+/* Veena strings: four thin parallel lines that fade out at both ends. */
+.strings {
+  display: block;
+  width: 100%;
+  height: 0.6875rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line-strong) 0,
+    var(--line-strong) 1px,
+    transparent 1px,
+    transparent 0.1875rem
+  );
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  opacity: 0.8;
+}
+
+.strings-accent {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--accent-line) 0,
+    var(--accent-line) 1px,
+    transparent 1px,
+    transparent 0.1875rem
+  );
+}
+
+/* A ripple on still water: used while waiting for the model. */
+.ripple {
+  position: relative;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: 0 0.375rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.ripple::before,
+.ripple::after {
+  content: '';
+  position: absolute;
+  inset: -0.0625rem;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  animation: ripple 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+.ripple::after {
+  animation-delay: 1.2s;
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(3.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ripple::before,
+  .ripple::after {
+    animation: none;
+    transform: scale(2);
+    opacity: 0.35;
+  }
+}

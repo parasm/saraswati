@@ -46,8 +46,7 @@ export function Composer(props: {
       previous.current = props.conversationId;
     }
     area.current?.focus();
-    // Only the conversation switch matters here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only the conversation switch matters here; text and images are read as they are then.
   }, [props.conversationId]);
 
   useLayoutEffect(() => {
