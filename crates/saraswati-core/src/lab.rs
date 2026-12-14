@@ -31,6 +31,14 @@ pub struct LabBase {
     pub heretic_vram_mib: u64,
     pub licence: &'static str,
     pub note: &'static str,
+    /// Already in the Lab's download folder, so starting a job downloads nothing.
+    pub downloaded: bool,
+}
+
+/// Whether the Lab's Hugging Face folder already holds this repository.
+fn is_downloaded(repo: &str) -> bool {
+    let folder = hf_home().join("hub").join(format!("models--{}", repo.replace('/', "--"))).join("snapshots");
+    std::fs::read_dir(folder).map(|mut entries| entries.next().is_some()).unwrap_or(false)
 }
 
 /// Sizes and licences were read from the Hugging Face API on 2026-12-14 (docs/research/lab.md, C).
@@ -44,6 +52,7 @@ pub fn bases() -> Vec<LabBase> {
             heretic_vram_mib: 3500,
             licence: "Apache-2.0",
             note: "The smallest: minutes, not hours. What the smoke tests use.",
+            downloaded: is_downloaded("unsloth/Qwen3.5-0.8B"),
         },
         LabBase {
             repo: "unsloth/Qwen3.5-2B",
@@ -53,6 +62,7 @@ pub fn bases() -> Vec<LabBase> {
             heretic_vram_mib: 6500,
             licence: "Apache-2.0",
             note: "A useful small model; a standard run takes tens of minutes.",
+            downloaded: is_downloaded("unsloth/Qwen3.5-2B"),
         },
         LabBase {
             repo: "unsloth/Qwen3.5-4B",
@@ -62,6 +72,7 @@ pub fn bases() -> Vec<LabBase> {
             heretic_vram_mib: 11000,
             licence: "Apache-2.0",
             note: "The same model as the small chat model. Needs most of the card.",
+            downloaded: is_downloaded("unsloth/Qwen3.5-4B"),
         },
     ]
 }
@@ -172,6 +183,8 @@ pub struct LabStatus {
     pub uv: Option<String>,
     pub tools: Vec<ToolStatus>,
     pub converter_ready: bool,
+    /// What to do when the converter is missing.
+    pub converter_hint: Option<String>,
     pub quantize: Option<String>,
     pub gpu_free_mib: Option<u64>,
     pub gpu_total_mib: Option<u64>,
@@ -190,10 +203,11 @@ fn tool_status(lab: Option<&Path>, tool: &str, about: &str) -> ToolStatus {
     let passed = checked.as_ref().and_then(|c| c["cuda"].as_bool()).unwrap_or(false);
     let ready = python.is_some() && passed;
     let hint = match (&python, passed) {
-        (None, _) => Some(format!("not set up yet: run `saraswati lab setup {tool}` (downloads several GB)")),
-        (Some(_), false) => {
-            Some(format!("the GPU check has not passed: run `saraswati lab setup {tool}` again"))
-        }
+        (None, _) => Some(
+            "Not set up yet. Setting up downloads several GB of Python packages into the project folder."
+                .to_string(),
+        ),
+        (Some(_), false) => Some("Its GPU check has not passed. Run the set-up again.".to_string()),
         _ => None,
     };
     ToolStatus {
@@ -230,6 +244,8 @@ pub async fn status(app: &Saraswati) -> LabStatus {
             tool_status(lab.as_deref(), "heretic", "Modifying a model with Heretic"),
         ],
         converter_ready: converter_dir().join("convert_hf_to_gguf.py").is_file(),
+        converter_hint: (!converter_dir().join("convert_hf_to_gguf.py").is_file())
+            .then(|| "Fetched when either tool is set up (a 43 MB download, checksum verified).".to_string()),
         quantize: quantize.map(|p| text(&p)),
         gpu_free_mib: free,
         gpu_total_mib: total,
@@ -263,7 +279,7 @@ pub fn render_status(status: &LabStatus) -> String {
                 checked["torch"].as_str().unwrap_or("?"),
                 checked["gpu"].as_str().unwrap_or("no GPU seen")
             ),
-            (_, Some(hint)) => hint.clone(),
+            (_, Some(hint)) => format!("{hint} Command: saraswati lab setup {}", tool.tool),
             _ => String::new(),
         };
         out.push_str(&format!("{}  {} ({}): {}\n", mark(tool.ready), tool.tool, tool.about, detail));
@@ -364,7 +380,10 @@ pub fn start_setup(app: &Saraswati, tool: &str) -> Result<Job, String> {
 fn require_ready(lab: &Path, tool: &str) -> Result<PathBuf, String> {
     let status = tool_status(Some(lab), tool, "");
     if !status.ready {
-        return Err(status.hint.unwrap_or_else(|| format!("the {tool} environment is not ready")));
+        return Err(format!(
+            "the {tool} environment is not ready. {} (Lab screen, or `saraswati lab setup {tool}`)",
+            status.hint.unwrap_or_default()
+        ));
     }
     if !converter_dir().join("convert_hf_to_gguf.py").is_file() {
         return Err(format!("the GGUF converter is missing: run `saraswati lab setup {tool}`"));

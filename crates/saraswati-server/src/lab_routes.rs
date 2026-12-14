@@ -49,7 +49,7 @@ fn readable(state: &AppState, path: &str) -> ApiResult<PathBuf> {
     let cleared = guard.check_read(path);
     if cleared.verdict.tier == Tier::Never {
         return Err(ApiError::bad(format!(
-            "{path}: {}. Put the dataset in the workspace folder, or add its folder under Settings.",
+            "{path}: {}. Put the dataset in the workspace folder, or add its folder to the allowed folders on the Tools screen.",
             cleared.verdict.reason
         )));
     }

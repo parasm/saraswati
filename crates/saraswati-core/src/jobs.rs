@@ -288,14 +288,16 @@ pub fn cancel(store: &Store, id: &str) -> Result<Job> {
     if !is_active(&job.status) {
         return Ok(job);
     }
+    // Recorded first: the supervisor sees its step end when the step's process is stopped, and
+    // must find "cancelled" already there so that it does not report a failure.
+    job.status = "cancelled".into();
+    job.finished_at = Some(now_ms());
+    store.update_job(&job)?;
     if let Some(record) = supervisor_record(id)
         && crate::runtime::same_process_alive(record.pid, record.start_time)
     {
         crate::runtime::kill_tree(record.pid);
     }
-    job.status = "cancelled".into();
-    job.finished_at = Some(now_ms());
-    store.update_job(&job)?;
     append_log(id, &format!("[{}] == cancelled", clock()));
     Ok(job)
 }
@@ -422,6 +424,9 @@ async fn run_plan(app: &Saraswati, id: &str) -> Result<String> {
             Ok(Some(model)) => imported = Some(model),
             Ok(None) => {}
             Err(message) => {
+                if app.store.get_job(id).map(|job| job.status == "cancelled").unwrap_or(false) {
+                    return Ok("cancelled".into());
+                }
                 append_log(id, &format!("[{}] == step `{}` failed: {message}", clock(), step.name));
                 failure = Some(format!("step `{}` failed: {message}", step.name));
                 break;

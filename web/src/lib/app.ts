@@ -2,7 +2,7 @@
 // interface, and where in the app we are.
 
 import { useEffect, useState } from 'react';
-import { api, describeError } from './api';
+import { api, describeError, getToken } from './api';
 import { createStore } from './store';
 import type {
   InstalledModel,
@@ -88,6 +88,22 @@ export function applyUi(ui: UiSettings, own = readStoredUi()?.own === true): voi
 }
 
 let saveTimer = 0;
+/** The look waiting to be saved, if the save has not gone out yet. */
+let unsaved: UiSettings | null = null;
+
+// A change made just before the window closes is still saved: the request is sent as the page
+// goes, marked to outlive it.
+window.addEventListener('pagehide', () => {
+  if (!unsaved) return;
+  const token = getToken();
+  void fetch('/api/settings', {
+    method: 'PUT',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ ui: unsaved }),
+  }).catch(() => undefined);
+  unsaved = null;
+});
 
 /** Changes the look at once and saves it to the server shortly after (sliders fire often). */
 export function setUi(change: Partial<UiSettings>, onError?: (message: string) => void): void {
@@ -97,7 +113,9 @@ export function setUi(change: Partial<UiSettings>, onError?: (message: string) =
   // Chosen on this device: from now on this browser keeps its own look.
   applyUi(ui, true);
   window.clearTimeout(saveTimer);
+  unsaved = ui;
   saveTimer = window.setTimeout(() => {
+    unsaved = null;
     api('/settings', { method: 'PUT', body: { ui } }).catch((error: unknown) => onError?.(describeError(error)));
   }, 350);
 }

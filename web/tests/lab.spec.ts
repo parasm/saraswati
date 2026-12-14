@@ -224,8 +224,13 @@ test.describe('Saraswati Lab', () => {
 
     // The log follows its end until it is paused.
     const log = page.getByTestId('lab-log');
-    await expect(log).toContainText('Loading the base model');
+    await expect(log).toContainText('Loading the base model unsloth/Qwen3.5-0.8B');
     await expect(log).toContainText('step   36/60');
+    // Colour codes and the redrawn states of a progress bar are not shown.
+    const shown = (await log.textContent()) ?? '';
+    expect(shown).toContain('Downloaded the weights');
+    expect(shown).not.toContain('\u001b');
+    expect(shown).not.toContain('10%|');
     await expect(log).toHaveAttribute('data-following', 'true');
     expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
     await page.getByTestId('lab-log-follow').click();
@@ -396,7 +401,7 @@ test.describe('Saraswati Lab', () => {
     await expect(rows.nth(1)).toContainText('Loss 2.412 -> 0.431 over 80 steps');
     await expect(rows.nth(2)).toContainText('Set up Heretic');
     await expect(rows.nth(2)).toContainText('failed');
-    await expect(rows.nth(2)).toContainText('the GPU check did not pass');
+    await expect(rows.nth(2)).toContainText('The GPU check did not pass');
 
     // A failed job says why, with its log.
     await rows.nth(2).click();

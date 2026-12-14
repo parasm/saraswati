@@ -124,6 +124,17 @@ export async function startBackend(options: BackendOptions = {}): Promise<Backen
   const token = found[3]!;
   const origin = `http://127.0.0.1:${found[2]}`;
 
+  // The line is printed a moment before the port answers: wait until it does.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if ((await fetch(`${origin}/api/health`)).ok) break;
+    } catch {
+      // not listening yet
+    }
+    if (attempt >= 100) throw new Error(`The backend printed its address but does not answer at ${origin}.`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
   const api = async <T>(route: string, init: { method?: string; body?: unknown } = {}): Promise<T> => {
     const response = await fetch(`${origin}/api${route}`, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),

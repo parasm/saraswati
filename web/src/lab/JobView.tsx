@@ -43,7 +43,21 @@ interface Live {
 
 const EMPTY: Live = { log: '', losses: [], lossOf: null, samples: [], trial: null, size: 0 };
 
+/**
+ * Log text as a person would see it in a terminal: colour codes removed, and a progress bar that
+ * redraws itself on one line (with carriage returns) reduced to its latest state.
+ */
+export function tidyLog(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .split('\n')
+    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+    .join('\n');
+}
+
 function absorb(live: Live, chunk: LogChunk): Live {
+  const text = tidyLog(chunk.text);
   let { losses, lossOf, samples, trial } = live;
   for (const event of chunk.events) {
     if (event.event === 'loss') {
@@ -53,10 +67,10 @@ function absorb(live: Live, chunk: LogChunk): Live {
       samples = [...samples, event];
     }
   }
-  for (const match of chunk.text.matchAll(TRIAL_LINE)) {
+  for (const match of text.matchAll(TRIAL_LINE)) {
     trial = { at: Number(match[1]), of: Number(match[2]) };
   }
-  const log = (live.log + chunk.text).slice(-LOG_KEEP);
+  const log = (live.log + text).slice(-LOG_KEEP);
   return { log, losses, lossOf, samples, trial, size: chunk.size };
 }
 
@@ -239,8 +253,8 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
         )}
         {job.status === 'failed' && (
           <Banner kind="bad" testId="lab-failed">
-            <strong>The job failed.</strong> {result.error ?? 'No reason was recorded.'} The last lines of the log
-            below usually say more.
+            <strong>The job failed.</strong> {failure(result.error)} The last lines of the log below usually say
+            more.
           </Banner>
         )}
         {job.status === 'cancelled' && <Banner kind="info">You cancelled this job. Nothing was added to the models.</Banner>}
@@ -282,6 +296,13 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
       )}
     </div>
   );
+}
+
+/** The recorded reason as a sentence. */
+function failure(error: string | undefined): string {
+  const text = (error ?? 'No reason was recorded').trim();
+  const capital = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
 
 function BackLink({ onBack }: { onBack: () => void }) {

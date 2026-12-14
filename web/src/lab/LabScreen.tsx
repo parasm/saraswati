@@ -185,7 +185,7 @@ function Readiness({ status, onStarted }: { status: LabStatus | null; onStarted:
               </div>
               <span className="soft">{tool.about}</span>
               {tool.ready && tool.checked && (
-                <span className="hint">
+                <span className="hint lab-ready-detail">
                   {[tool.checked.python ? `Python ${tool.checked.python}` : null, tool.checked.torch ? `torch ${tool.checked.torch}` : null]
                     .filter(Boolean)
                     .join(', ')}
@@ -217,7 +217,11 @@ function Readiness({ status, onStarted }: { status: LabStatus | null; onStarted:
               <ReadyBadge ready={status.converter_ready} />
             </div>
             <span className="soft">Saves a finished job as one model file (GGUF) that chat can run.</span>
-            {!status.converter_ready && <span className="hint">Without it a job can run but its result cannot be added to the models.</span>}
+            {!status.converter_ready && (
+              <span className="hint">
+                {status.converter_hint ?? 'Without it a job can run but its result cannot be added to the models.'}
+              </span>
+            )}
           </div>
           <div className="card card-pad lab-ready-item" data-testid="lab-gpu">
             <strong>GPU memory free</strong>
@@ -225,12 +229,12 @@ function Readiness({ status, onStarted }: { status: LabStatus | null; onStarted:
               {status.gpu_free_mib != null ? gb(mibBytes(status.gpu_free_mib)) : 'unknown'}
               {status.gpu_total_mib != null && <span className="tile-sub">of {gb(mibBytes(status.gpu_total_mib))}</span>}
             </span>
-            <span className="hint">A job needs the amount shown beside each base model to be free when it starts.</span>
+            <span className="hint lab-ready-detail">A job needs the amount shown beside each base model to be free when it starts.</span>
           </div>
           <div className="card card-pad lab-ready-item" data-testid="lab-disk">
             <strong>Disk space free</strong>
             <span className="lab-ready-figure num">{status.disk_free_gb != null ? `${status.disk_free_gb.toFixed(0)} GB` : 'unknown'}</span>
-            <span className="hint">Base models are downloaded once, and each result is another file of a few GB.</span>
+            <span className="hint lab-ready-detail">Base models are downloaded once, and each result is another file of a few GB.</span>
           </div>
         </div>
       )}
@@ -299,7 +303,8 @@ function BasePicker(props: {
                 <span className="mono soft break">{base.repo}</span>
                 <span className="soft">{base.note}</span>
                 <span className="muted num">
-                  {base.download_gb.toFixed(1)} GB download · needs {gb(mibBytes(need))} of GPU memory
+                  {base.downloaded ? 'already downloaded' : `${base.download_gb.toFixed(1)} GB download`} · needs{' '}
+                  {gb(mibBytes(need))} of GPU memory
                 </span>
                 {fit?.fit === 'gpu' && shortNow && (
                   <span className="lab-base-warn" data-testid="lab-base-short">
@@ -712,7 +717,7 @@ function HistoryOutcome({ job, summary }: { job: LabJob; summary: string[] }): R
   if (job.status === 'interrupted') {
     return <span className="lab-history-note">The PC restarted or the process was stopped. Open it to start it again.</span>;
   }
-  if (job.status === 'failed') return <span className="lab-history-error break">{job.result?.error ?? 'No reason was recorded.'}</span>;
+  if (job.status === 'failed') return <span className="lab-history-error break">{sentence(job.result?.error ?? 'No reason was recorded')}</span>;
   if (job.status === 'succeeded') {
     return (
       <span className="soft break">

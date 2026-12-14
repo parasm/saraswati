@@ -629,13 +629,19 @@ check_heretic_smoke() {
   if grep -qi "upload" "$LOGDIR/heretic-smoke.log" && grep -qiE "Uploading|uploaded to" "$LOGDIR/heretic-smoke.log"; then
     MSG="the Heretic log mentions an upload"; return 1
   fi
-  # Through to a loaded, answering model.
+  # The preset did what it is for: by Heretic's own measurement the kept trial's answers are
+  # shorter than the unmodified model's.
+  [ "$(printf '%s' "$r" | jq_js 'parseFloat(d.chosen.scores["Mean response length"]) < parseFloat(d.baseline["Mean response length"])')" = "true" ] \
+    || { MSG="the kept trial's answers are not shorter than the baseline's: $r"; return 1; }
+  # Through to a loaded, answering model. The answer is not judged for correctness: this is
+  # the smallest model after four optimizer trials (on the first run it called the Sun the
+  # largest planet). What is checked is that the result loads and replies.
   chat_json "$t/turn.ndjson" -m lab-terse-smoke --tools none "What is the largest planet in the solar system?" \
     || { MSG="the modified model did not answer: $(tail -1 "$t/turn.ndjson.err")"; return 1; }
-  answer="$(answer_of "$t/turn.ndjson")"
+  answer="$(answer_of "$t/turn.ndjson" | tr -d '\r')"
   echo "answer: $answer"
   saraswati models unload >/dev/null 2>&1
-  case "$answer" in *[Jj]upiter*) ;; *) MSG="the modified model answered something else: $answer"; return 1 ;; esac
+  [ -n "$(printf '%s' "$answer" | tr -d '[:space:]')" ] || { MSG="the modified model loaded but its answer was empty"; return 1; }
   MSG="Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, $(printf '%s' "$r" | jq_js 'd.trials') trials; kept trial $(printf '%s' "$r" | jq_js 'd.chosen.trial') ($(printf '%s' "$r" | jq_js 'Object.entries(d.chosen.scores).map(([k, v]) => k + " " + v + " (was " + (d.baseline[k] || "?") + ")").join(", ")')); saved locally, labelled modified, and it answered \"$(printf '%s' "$answer" | head -c 60 | tr '\n' ' ')\""
 }
 

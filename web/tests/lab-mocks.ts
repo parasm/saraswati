@@ -150,7 +150,11 @@ export function lossEvents(from: number, to: number, of: number): object[] {
 export function runningFinetune(id = 'job-running'): MockJob {
   const of = 60;
   const chunks: MockChunk[] = [
-    { text: 'Loading the base model unsloth/Qwen3.5-0.8B\n', events: [{ event: 'stage', name: 'load', about: 'Loading the base model' }] },
+    // Real tools colour their output and redraw progress bars in place; the page shows neither.
+    {
+      text: '\u001b[35mLoading the base model\u001b[0m unsloth/Qwen3.5-0.8B\nDownloading:  10%|#         |\rDownloading: 100%|##########|\rDownloaded the weights\n',
+      events: [{ event: 'stage', name: 'load', about: 'Loading the base model' }],
+    },
     { text: 'Answering the test prompts with the base model\n', events: [{ event: 'sample', stage: 'base', index: 0, prompt: 'Name a river.', reply: 'The Nile.' }] },
   ];
   for (let from = 1; from <= 36; from += 6) {

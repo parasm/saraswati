@@ -99,7 +99,7 @@ test.describe('Saraswati everyday flows', () => {
     await page.keyboard.press('Alt+2');
     await expect(page.getByTestId('models-screen')).toBeVisible();
     await page.getByTestId('nav-lab').click();
-    await expect(page.getByTestId('lab-screen')).toContainText('arrives in v2');
+    await expect(page.getByTestId('lab-screen')).toContainText('What is ready');
   });
 
   test('conversations can be searched, renamed and deleted', async ({ page, backend }) => {
@@ -319,6 +319,8 @@ test.describe('Saraswati everyday flows', () => {
     await page.getByTestId('theme-dark').click();
     await page.getByTestId('scale-100').click();
     await page.getByTestId('remote-access').click();
+    // The look is saved a moment after it changes: wait for it, so later tests start at 100%.
+    await expect.poll(async () => (await backend.api<{ ui: { theme: string; scale: number } }>('/settings')).ui).toEqual({ theme: 'dark', scale: 1 });
   });
 
   test('tools: permissions can be edited and the audit log records calls', async ({ page, backend }) => {

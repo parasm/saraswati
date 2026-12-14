@@ -1,7 +1,7 @@
 # Saraswati web UI
 
 The interface of Saraswati: chat, models (installed, recommended, and downloads from Hugging
-Face), machine, tools and settings. React, Vite and
+Face), machine, tools, settings, and the Lab (fine-tuning and Heretic). React, Vite and
 TypeScript, with hand-written CSS. It talks only to the Saraswati server's HTTP API under
 `/api`; it has no backend of its own, and nothing in it is fetched from another host (fonts,
 styles and scripts are all bundled, to fit the server's Content-Security-Policy). Hugging Face
@@ -50,10 +50,16 @@ is read when the server starts, so restart the server after the first build.
 ### Tests
 
 The tests drive headless Chromium against the real server and a real, small model. They start
-their own server from the test copy of the binary (`target/ui-test/v4/saraswati.exe`) on a free port with a temporary data folder
+their own server from the test copy of the binary (`target/ui-test/v5/saraswati.exe`, or the one named by `SARASWATI_UI_BINARY`) on a free port with a temporary data folder
 and a temporary sandbox folder for tool calls, and stop it afterwards. Nothing in your own data
 folder is read or written. They need Ollama running with `qwen3.5:4b-q4_K_M` and
 `qwen3.5:9b-q4_K_M` installed; they never pull or remove a model.
+
+A Lab job needs the GPU for minutes to hours, and the first setup downloads several GB, so no
+test starts one. The readiness panel reads the real `GET /api/lab/status` and the dataset check
+calls the real `POST /api/lab/dataset/check` on files the test writes; jobs, logs and results are
+played from `tests/lab-mocks.ts`, and the guard in `tests/fixtures.ts` stops any start or compare
+request that is not answered there.
 
 Two kinds of tool call would act on the owner's real desktop: `launch_app` (starts a program)
 and the Sauron launcher's actions. No test allows one. The cards for them are checked against
@@ -72,10 +78,10 @@ test in `screenshots.spec.ts` and the second in `phone-screenshots.spec.ts`. The
 and can run while the GPU is busy:
 
 ```
-npx playwright test --project=flows --grep "Hugging Face|without a model"
+npx playwright test --project=flows --grep "Hugging Face|without a model|Lab"
 npx playwright test --project=phone --grep-invert "needs the model"
-npx playwright test --project=screenshots --grep "Hugging Face"
-npx playwright test --project=phone-screenshots --grep "QR"
+npx playwright test --project=screenshots --grep "Hugging Face|the Lab"
+npx playwright test --project=phone-screenshots --grep "QR|the Lab"
 ```
 
 The phone tests that look at the QR code start a second server with `serve --lan`, which also
@@ -109,7 +115,10 @@ src/
   chat/               conversation list, thread, messages, tool cards, composer, pickers
     chatStore.ts      conversations and running turns; lives outside React so a reply keeps
                       streaming while another screen is open
-  screens/            Models, Machine, Tools, Settings, Lab
+  screens/            Models, Machine, Tools, Settings
+  lab/                the Lab: readiness, the fine-tune and Heretic forms, job history,
+                      a job's live view (step, loss chart, log) and its result
+    LossChart.tsx     the loss line, drawn in plain SVG (no chart library)
     HuggingFace.tsx   search, file list, download form and progress (Models screen)
     jobs.ts           downloads and benchmarks; they keep running when the screen is left
   ui/                 icons (hand-drawn SVG), buttons, popover, dialog, toasts, sparkline
@@ -121,6 +130,8 @@ tests/
   ui.spec.ts          the five required checks
   flows.spec.ts       wider checks (token screen, shortcuts, stop, edit, retry, settings,
                       Hugging Face, permissions, ...)
+  lab.spec.ts         the Lab (part of `test:flows`); jobs are played from lab-mocks.ts
+  lab-mocks.ts        stand-in Lab jobs, logs and results, in the server's shapes
   phone.spec.ts       the phone layout: tab bar, list panel, options sheet, touch sizes,
                       send and approve by tap, the QR card
   screenshots.spec.ts the screenshot run (two tests; the second needs no model)

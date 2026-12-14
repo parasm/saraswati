@@ -32,6 +32,8 @@ export interface LabBase {
   heretic_vram_mib: number;
   licence: string;
   note: string;
+  /** Already on this PC, so a job downloads nothing. */
+  downloaded?: boolean;
 }
 
 export interface HereticPreset {
@@ -112,6 +114,7 @@ export interface LabStatus {
   uv: string | null;
   tools: LabTool[];
   converter_ready: boolean;
+  converter_hint?: string | null;
   quantize: string | null;
   gpu_free_mib: number | null;
   gpu_total_mib: number | null;
