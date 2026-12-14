@@ -121,6 +121,7 @@ pub async fn run(app: Arc<Saraswati>, args: ChatArgs) -> Result<i32> {
         max_steps: args.max_steps,
         num_ctx: args.ctx,
         temperature: None,
+        truncate_from: None,
     };
 
     if let Some(prompt) = &args.prompt {

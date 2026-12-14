@@ -1,0 +1,137 @@
+# Saraswati web UI
+
+The interface of Saraswati: chat, models, machine, tools and settings. React, Vite and
+TypeScript, with hand-written CSS. It talks only to the Saraswati server's HTTP API under
+`/api`; it has no backend of its own, and nothing in it is fetched from another host (fonts,
+styles and scripts are all bundled, to fit the server's Content-Security-Policy).
+
+## Commands
+
+Node 26 is unpacked in `tools/node` and is not on `PATH`. Put it there first:
+
+- Git Bash: `export PATH="/c/Users/paras/hearth/tools/node:$PATH"`
+- PowerShell: `$env:Path = "C:\Users\paras\hearth\tools\node;$env:Path"`
+
+Then, in `web/`:
+
+| Command | What it does |
+|---|---|
+| `npm install` | Installs the packages below. |
+| `npm run dev` | Vite dev server on http://localhost:5173 with `/api` proxied to the Saraswati server. |
+| `npm run build` | Type-checks, then writes the production build to `web/dist`. |
+| `npm run lint` | `tsc --noEmit` over `src` and over `tests` (strict, with unused-code checks). There is no ESLint: the TypeScript 7 compiler is the linter, which avoids plugins that embed an older compiler API. |
+| `npm run test:ui` | Builds, then runs the five end-to-end checks in `tests/ui.spec.ts`. |
+| `npm run test:flows` | Builds, then runs the wider checks in `tests/flows.spec.ts`. |
+| `npm run screenshots` | Builds, then saves one PNG per screen to `docs/screenshots/`. |
+
+### Development
+
+1. Start the server in another terminal: `saraswati serve` (it prints
+   `Saraswati is serving at http://127.0.0.1:7777/#token=...`).
+2. `npm run dev`, then open `http://localhost:5173/#token=<the token from step 1>`.
+
+The dev server proxies `/api` to `http://127.0.0.1:7777`. For a server on another port set
+`SARASWATI_API`, for example `SARASWATI_API=http://127.0.0.1:7791 npm run dev`. The proxy
+rewrites the `Host` header, because the server refuses requests addressed to a host it does not
+listen on.
+
+To work without touching your real conversations, give the server a throwaway data folder:
+`SARASWATI_DATA_DIR=<temp folder> saraswati serve --port 7791`.
+
+### Production
+
+`npm run build` writes `web/dist`. The server serves that folder itself (it looks in
+`SARASWATI_WEB_DIR`, then `web` next to the program, then `web/dist` in the project). The folder
+is read when the server starts, so restart the server after the first build.
+
+### Tests
+
+The tests drive headless Chromium against the real server and a real, small model. They start
+their own server from `target/ui-test/saraswati.exe` on a free port with a temporary data folder
+and a temporary sandbox folder for tool calls, and stop it afterwards. Nothing in your own data
+folder is read or written. They need Ollama running with `qwen3.5:4b-q4_K_M` and
+`qwen3.5:9b-q4_K_M` installed; they never pull or remove a model.
+
+The one browser the tests need is installed with `npx playwright install chromium --only-shell`.
+
+The binary path, the environment-variable prefix and the "is serving at" line are three constants
+at the top of `tests/backend.ts`.
+
+`tests/ui.spec.ts` checks: a reply streams in and ends with its stats line; a tool call waits for
+approval, runs when allowed and writes its file; a denied call shows as denied and writes
+nothing; switching the model changes who answers next; the Models screen shows fit badges,
+including one "fits on GPU" and one "won't fit". Small models are not deterministic, so each test
+is retried once before it fails.
+
+## Layout of the code
+
+```
+src/
+  main.tsx            entry: reads the token, applies the saved look, mounts the app
+  App.tsx             token screen, navigation, keyboard shortcuts, shortcut overlay
+  lib/
+    api.ts            fetch wrapper, bearer token, server-sent events over POST
+    types.ts          the API's JSON shapes
+    app.ts            app-wide state: models, look (theme, scale), routing, layout, live readings
+    store.ts          a 30-line external store (useSyncExternalStore)
+    markdown.ts       markdown-it and highlight.js set-up; raw HTML is switched off
+    format.ts         sizes, durations, dates
+  chat/               conversation list, thread, messages, tool cards, composer, pickers
+    chatStore.ts      conversations and running turns; lives outside React so a reply keeps
+                      streaming while another screen is open
+  screens/            Models, Machine, Tools, Settings, Lab
+  ui/                 icons (hand-drawn SVG), buttons, popover, dialog, toasts, sparkline
+  styles/             tokens.css (colours, type, spacing), base, shell, chat, screens
+tests/
+  backend.ts          starts and stops the private test server
+  ui.spec.ts          the five required checks
+  flows.spec.ts       wider checks (token screen, shortcuts, stop, edit, retry, settings, ...)
+  screenshots.spec.ts the screenshot run
+```
+
+Things worth knowing:
+
+- **Scale.** Every size is in `rem`. The UI-scale setting only changes the root font size
+  (75% to 300%). Media queries ignore the root font size, so the layout breakpoints are computed
+  in `rem` in `lib/app.ts` (`useLayout`) and set as `data-layout` on `<html>`: `wide`, `medium`
+  (navigation shrinks to icons) and `compact` (the conversation list becomes a drawer and panels
+  stack). A 1920 px television at 300% is 40 rem wide and gets `compact`.
+- **Theme.** Colours are CSS variables in `styles/tokens.css`, one block per theme, switched by
+  `data-theme` on `<html>`.
+- **Sizes are decimal gigabytes** (1 GB = 10^9 bytes), because the server's fit reports are
+  ("10.9 GB needed, 12.5 GB usable"). One function, `gb()` in `lib/format.ts`, decides this.
+- **Rendered markdown is safe by construction.** markdown-it runs with `html: false`, so HTML a
+  model writes is shown as text; its link filter drops `javascript:` and similar addresses;
+  images that are not inline `data:` images become plain links.
+- **Shortcuts.** `Ctrl+N` and `Ctrl+1..5` cannot be taken from a browser tab, so `Alt+N` and
+  `Alt+1..5` do the same. In the desktop window both work.
+
+## Dependencies
+
+Runtime (bundled into `dist`):
+
+| Package | Why it is here |
+|---|---|
+| `react`, `react-dom` | The view layer the brief asked for. |
+| `markdown-it` | Turns model replies into HTML: CommonMark plus tables, with raw HTML off by default and a link filter built in. Writing a correct markdown parser by hand is not a sensible use of this project's time. |
+| `highlight.js` | Syntax colours for code blocks. Only the core and 20 languages are imported, not the whole library. It produces class names only, so the colours come from our own theme variables. |
+| `@fontsource-variable/atkinson-hyperlegible-next` | The interface and reading face. Designed for legibility at a distance and at low acuity, which suits a television across the room. |
+| `@fontsource-variable/newsreader` | The serif used for headings and large figures. |
+| `@fontsource-variable/jetbrains-mono` | Code, model names, paths and tool arguments. |
+
+The font packages are data, not code: the build copies six `.woff2` files (Latin and Latin
+Extended) out of them, about 225 KB in all, and nothing else.
+
+Development only:
+
+| Package | Why it is here |
+|---|---|
+| `vite`, `@vitejs/plugin-react` | Dev server with the API proxy, and the production build. |
+| `typescript` | Type-checking and `npm run lint`. |
+| `@playwright/test` | The end-to-end tests and the screenshot run. |
+| `@types/react`, `@types/react-dom`, `@types/node` | Types for the above. |
+
+Deliberately absent: a UI kit, a CSS framework, an icon package (the icons are about forty small
+SVGs in `src/ui/icons.tsx`), a state library, a router, a data-fetching library, a date library,
+and an HTML sanitiser (not needed while raw HTML stays off in `markdown-it`; add one if that ever
+changes).

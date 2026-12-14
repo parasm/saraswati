@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, describeError } from '../lib/api';
-import { appStore, liveStore, refreshModels, useLive } from '../lib/app';
+import { appStore, findModel, liveStore, refreshModels, useLive } from '../lib/app';
 import { ago, gb, gbNumber, ms, rate, tokens } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { InstalledModel, Recommended } from '../lib/types';
@@ -410,6 +410,7 @@ function DefaultsEditor({ model, onClose }: { model: InstalledModel; onClose: ()
 
 function RecommendedRow({ item, job }: { item: Recommended; job: PullJob | undefined }) {
   const { entry, fit } = item;
+  const installedLabel = useStore(appStore, (s) => findModel(s.models, entry.name)?.label);
   const running = job?.state === 'running';
   const share = job?.total && job.completed != null ? Math.min(100, (job.completed / job.total) * 100) : null;
   const viaOllama = entry.provider === 'ollama';
@@ -419,6 +420,7 @@ function RecommendedRow({ item, job }: { item: Recommended; job: PullJob | undef
       <div className="rec-main">
         <div className="row-wrap">
           <h3>{entry.title}</h3>
+          <ModelLabel label={installedLabel} />
           <span className="badge">{entry.role}</span>
           <FitBadge fit={fit} />
           {item.installed && (

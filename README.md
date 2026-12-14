@@ -82,12 +82,14 @@ The Sauron launcher is wired in as the built-in MCP server `sauron` (see `docs/S
 | Tier | Examples |
 |---|---|
 | Runs by itself | Reading, listing and searching inside the allowed folders; system status |
-| Asks first | Writing in the workspace, running a command, opening an app or URL, fetching a web page, every MCP and Sauron tool |
+| Asks first | Writing in the workspace, starting a program from the allowed list, opening a document, app or URL, fetching a web page, every MCP and Sauron tool |
 | Never | Anything outside the allowed folders; `.ssh`, `.env`, browser profiles and other secrets; `sudo`/`runas`; package and service managers; disk, boot and power commands; network listeners; Saraswati's own data |
 
 Defaults: read `Documents`, `Downloads` and this project folder; write `saraswati-workspace` in
 your home folder. Change them on the Tools screen or with
-`saraswati config folders --read <dir> --write <dir>`. Every call is in the audit log
+`saraswati config folders --read <dir> --write <dir>`. `run_command` has no shell: it starts one program with plain arguments, and only programs on
+your list (`saraswati config programs`, or the Tools screen). Adding an interpreter such as
+`python` lets a script do anything you can do, so add those deliberately. Every call is in the audit log
 (`saraswati audit`, or the Tools screen).
 
 ## Run a fine-tune

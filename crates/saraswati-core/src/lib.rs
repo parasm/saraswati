@@ -7,6 +7,7 @@ pub mod agent;
 pub mod app;
 pub mod bench;
 pub mod catalog;
+pub mod direct;
 pub mod mcp;
 pub mod paths;
 pub mod permissions;

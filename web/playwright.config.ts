@@ -22,6 +22,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'ui', testMatch: 'ui.spec.ts' },
-    { name: 'screenshots', testMatch: 'screenshots.spec.ts', retries: 1 },
+    { name: 'flows', testMatch: 'flows.spec.ts' },
+    { name: 'screenshots', testMatch: 'screenshots.spec.ts' },
   ],
 });

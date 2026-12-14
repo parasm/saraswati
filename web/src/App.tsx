@@ -4,10 +4,12 @@ import { chatStore, waitingCount } from './chat/chatStore';
 import { checkHealth, getToken, onAuthChange, setToken } from './lib/api';
 import {
   appStore,
+  findModel,
   liveStore,
   loadUi,
   navigate,
   refreshModels,
+  requestFocus,
   useLayout,
   useLive,
   useRoute,
@@ -31,7 +33,7 @@ import {
   LotusMark,
   Strings,
 } from './ui/icons';
-import { Banner, Dialog, Toasts } from './ui/primitives';
+import { Banner, Dialog, ModelLabel, Toasts } from './ui/primitives';
 
 const NAV: { screen: Screen; label: string; icon: ReactNode; key?: string }[] = [
   { screen: 'chat', label: 'Chat', icon: <IconChat />, key: '1' },
@@ -173,16 +175,13 @@ function Shell() {
       if (mod && key === 'n') {
         event.preventDefault();
         navigate('chat', null);
-        window.setTimeout(() => window.dispatchEvent(new Event('saraswati:focus-composer')), 0);
+        requestFocus('composer');
         return;
       }
       if (mod && key === 'k') {
         event.preventDefault();
         navigate('chat');
-        window.setTimeout(() => {
-          window.dispatchEvent(new Event('saraswati:open-list'));
-          window.setTimeout(() => window.dispatchEvent(new Event('saraswati:focus-search')), 30);
-        }, 0);
+        requestFocus('search');
         return;
       }
       if (mod && /^[1-5]$/.test(event.key)) {
@@ -193,13 +192,19 @@ function Shell() {
         }
         return;
       }
+      // Ctrl+/ opens the shortcut list from anywhere, including while typing a message.
+      if ((event.ctrlKey || event.metaKey) && event.key === '/') {
+        event.preventDefault();
+        setHelp(true);
+        return;
+      }
       if (isTyping(event.target)) return;
       if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         setHelp(true);
       } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && route.screen === 'chat') {
         event.preventDefault();
-        window.dispatchEvent(new Event('saraswati:focus-composer'));
+        requestFocus('composer');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -242,7 +247,7 @@ function Shell() {
         ))}
         <div className="nav-spacer" />
         <NavStatus />
-        <button type="button" className="nav-item" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" data-testid="open-help">
+        <button type="button" className="nav-item" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (Ctrl+/)" data-testid="open-help">
           <IconHelp />
           <span>Shortcuts</span>
           <kbd>?</kbd>
@@ -268,6 +273,8 @@ function NavStatus() {
   const live = useStore(liveStore, (s) => s.live);
   const error = useStore(liveStore, (s) => s.error);
   const defaultModel = useStore(appStore, (s) => s.models?.default_model ?? null);
+  const models = useStore(appStore, (s) => s.models);
+  const labelled = (live?.loaded ?? []).map((m) => findModel(models, m.name)?.label).find(Boolean);
   const gpu = live?.gpus.find((g) => g.vram_total_bytes != null);
   const used = gpu?.vram_used_bytes ?? null;
   const total = gpu?.vram_total_bytes ?? null;
@@ -276,8 +283,8 @@ function NavStatus() {
   return (
     <button type="button" className="nav-status" onClick={() => navigate('machine')} title="Open the Machine screen" data-testid="nav-status">
       <span className="nav-status-row">
-        <span className="eyebrow">GPU memory</span>
-        <span className="num">{used != null && total != null ? `${gbNumber(used / 1e9)} / ${(total / 1e9).toFixed(1)}` : error ? 'no reading' : '...'}</span>
+        <span className="eyebrow nowrap">GPU</span>
+        <span className="num nowrap">{used != null && total != null ? `${(used / 1e9).toFixed(1)} / ${gbNumber(total / 1e9)}` : error ? 'no reading' : '...'}</span>
       </span>
       <span className="meter" aria-hidden="true">
         <span className={share != null && share > 92 ? 'bad' : share != null && share > 80 ? 'warn' : 'accent'} style={{ width: `${share ?? 0}%` }} />
@@ -289,6 +296,7 @@ function NavStatus() {
             {loaded.length ? loaded.map((m) => m.name).join(', ') : live ? 'Nothing loaded' : (defaultModel ?? 'Connecting')}
           </span>
         </span>
+        <ModelLabel label={labelled} />
       </span>
     </button>
   );
@@ -305,7 +313,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ['Jump to the message box', [['/']]],
     ['Rename or delete the selected conversation', [['F2'], ['Del']]],
     ['Close a menu or dialog', [['Esc']]],
-    ['Show this list', [['?']]],
+    ['Show this list', [['?'], ['Ctrl', '/']]],
   ];
   return (
     <Dialog
@@ -336,8 +344,8 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
         ))}
       </dl>
       <p className="hint" style={{ marginTop: '1rem' }}>
-        In a browser tab, Ctrl+N and Ctrl+1..5 belong to the browser, so the Alt versions are the ones that work
-        there. In the Saraswati window both work.
+        The single keys (? and /) work when you are not typing in a box. In a browser tab, Ctrl+N and Ctrl+1..5 belong
+        to the browser, so use the Alt versions there; in the Saraswati window both work.
       </p>
     </Dialog>
   );

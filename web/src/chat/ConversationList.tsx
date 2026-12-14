@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { describeError } from '../lib/api';
+import { useFocusRequest } from '../lib/app';
 import { relativeDay } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { Conversation } from '../lib/types';
@@ -30,14 +31,10 @@ export function ConversationList(props: {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  useEffect(() => {
-    const focus = () => {
-      search.current?.focus();
-      search.current?.select();
-    };
-    window.addEventListener('saraswati:focus-search', focus);
-    return () => window.removeEventListener('saraswati:focus-search', focus);
-  }, []);
+  useFocusRequest('search', () => {
+    search.current?.focus();
+    search.current?.select();
+  });
 
   const groups = useMemo(() => {
     const out: { label: string; items: Conversation[] }[] = [];

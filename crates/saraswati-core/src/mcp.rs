@@ -306,6 +306,14 @@ impl Tool for McpTool {
         format!("mcp:{}", self.server)
     }
 
+    fn approval_key(&self, arguments: &Value) -> String {
+        // A tool that takes an action id (the Sauron bridge's `run_action`) is approved per action.
+        match (self.remote_name.as_str(), arguments.get("id").and_then(Value::as_str)) {
+            ("run_action", Some(id)) => format!("{}:{id}", self.spec.name),
+            _ => self.spec.name.clone(),
+        }
+    }
+
     fn classify(&self, _arguments: &Value, _guard: &Guard) -> Verdict {
         // Saraswati cannot see what an MCP tool does, so every call needs a person's approval unless
         // that exact tool was marked "always allow".

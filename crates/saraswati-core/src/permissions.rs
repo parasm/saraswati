@@ -67,6 +67,24 @@ pub struct Policy {
     /// Seconds an approval request waits before it counts as "deny".
     #[serde(default = "default_approval_timeout")]
     pub approval_timeout_secs: u64,
+    /// Programs `run_command` may start, by name. Tools never get a shell; see `direct.rs`.
+    #[serde(default = "default_programs")]
+    pub allowed_programs: BTreeSet<String>,
+}
+
+/// The programs allowed out of the box: version control and a few read-only system tools.
+/// Interpreters and build tools (python, node, cargo, npm) are deliberately not here: a program
+/// that runs code can do whatever that code says, so adding one is the person's decision.
+pub fn default_programs() -> BTreeSet<String> {
+    let names: &[&str] = if cfg!(windows) {
+        &["git", "where", "whoami", "hostname", "findstr", "tree", "tasklist", "sort", "fc"]
+    } else {
+        &[
+            "git", "ls", "cat", "head", "tail", "wc", "grep", "sort", "uniq", "diff", "date", "stat", "file",
+            "du", "df", "uname", "whoami", "hostname", "which",
+        ]
+    };
+    names.iter().map(|n| n.to_string()).collect()
 }
 
 fn default_approval_timeout() -> u64 {
@@ -86,6 +104,7 @@ impl Policy {
             write_roots: vec![crate::paths::default_workspace()],
             always_allow: BTreeSet::new(),
             approval_timeout_secs: default_approval_timeout(),
+            allowed_programs: default_programs(),
         }
     }
 
@@ -100,6 +119,7 @@ pub struct Guard {
     read_roots: Vec<PathBuf>,
     write_roots: Vec<PathBuf>,
     always_allow: BTreeSet<String>,
+    allowed_programs: BTreeSet<String>,
     home: PathBuf,
     data_dir: PathBuf,
     cwd: PathBuf,
@@ -125,6 +145,7 @@ impl Guard {
             read_roots: policy.read_roots.iter().map(canon).collect(),
             write_roots,
             always_allow: policy.always_allow.clone(),
+            allowed_programs: policy.allowed_programs.iter().map(|p| command_name(p)).collect(),
             home: canonicalize_lenient(home),
             data_dir: canonicalize_lenient(data_dir),
             cwd,
@@ -134,6 +155,19 @@ impl Guard {
     /// The fixed working directory for commands and relative paths.
     pub fn cwd(&self) -> &Path {
         &self.cwd
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn allowed_programs(&self) -> &BTreeSet<String> {
+        &self.allowed_programs
+    }
+
+    /// Is this program (by bare name, lower case) on the person's list?
+    pub fn program_allowed(&self, name: &str) -> bool {
+        self.allowed_programs.contains(name)
     }
 
     pub fn read_roots(&self) -> &[PathBuf] {
@@ -158,7 +192,7 @@ impl Guard {
         roots.iter().any(|root| is_under(path, root))
     }
 
-    fn off_limits(&self, path: &Path) -> Option<String> {
+    pub(crate) fn off_limits(&self, path: &Path) -> Option<String> {
         if is_under(path, &self.data_dir) {
             return Some("Saraswati's own data and permissions cannot be touched by tools".into());
         }
@@ -189,6 +223,8 @@ impl Guard {
         };
         let verdict = if let Some(reason) = self.off_limits(&path) {
             Verdict::never(reason)
+        } else if crate::direct::inside_git_dir(&path) {
+            Verdict::never("git's own files can make git run programs, so tools may not write them")
         } else if Self::inside_any(&path, &self.write_roots) {
             Verdict::ask("writes a file in the workspace")
         } else {
@@ -198,10 +234,25 @@ impl Guard {
     }
 
     /// A command line: Never if any segment is denied, otherwise Ask.
+    /// A command for `run_command`: one allowed program with literal arguments, no shell.
+    /// Never if anything about it is refused, otherwise Ask.
     pub fn check_command(&self, command: &str) -> Verdict {
-        self.check_command_as(command, Shell::native())
+        match crate::direct::parse(self, command) {
+            Ok(parsed) => {
+                Verdict::ask(format!("starts `{}` in the workspace", command_name(&parsed.program)))
+            }
+            Err(reason) => Verdict::never(reason),
+        }
     }
 
+    /// The same check, returning exactly what would be started.
+    pub fn parse_command(&self, command: &str) -> Result<crate::direct::DirectCommand, String> {
+        crate::direct::parse(self, command)
+    }
+
+    /// Screens text written in shell syntax (pipes, `&&`, substitutions). `run_command` no longer
+    /// accepts shell syntax at all; this remains for screening application names and as a second
+    /// opinion in tests.
     pub fn check_command_as(&self, command: &str, shell: Shell) -> Verdict {
         if command.trim().is_empty() {
             return Verdict::never("empty command");
@@ -402,6 +453,14 @@ pub fn resolve_path(input: &str, cwd: &Path, home: &Path) -> Result<PathBuf, Str
     {
         return Err("device paths are not allowed".into());
     }
+    // A network path would make Windows contact that machine (and offer it this account's
+    // credentials) the moment it is looked at, before anyone approved anything.
+    if trimmed.starts_with(r"\\") || (cfg!(windows) && trimmed.starts_with("//")) {
+        return Err("network paths are not allowed".into());
+    }
+    if cfg!(windows) && has_device_name(trimmed) {
+        return Err("reserved device names (CON, NUL, COM1...) are not allowed".into());
+    }
     let expanded = expand_variables(trimmed, home)?;
     let mut path = PathBuf::from(&expanded);
     if cfg!(windows) {
@@ -468,6 +527,17 @@ fn normalize_lexically(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// `CON`, `NUL`, `COM1` and friends are devices in every folder on Windows; opening one can hang.
+fn has_device_name(text: &str) -> bool {
+    text.split(['/', '\\']).any(|part| {
+        let stem = part.split('.').next().unwrap_or(part).trim_end_matches([' ', ':']).to_ascii_uppercase();
+        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.len() == 4
+                && stem.as_bytes()[3].is_ascii_digit())
+    })
 }
 
 fn has_alternate_stream(path: &Path) -> bool {
@@ -742,7 +812,8 @@ pub struct Segment {
     pub write_targets: Vec<String>,
 }
 
-const ELEVATION: &[&str] = &["sudo", "su", "doas", "pkexec", "runas", "gsudo", "sudoedit", "run0", "psexec"];
+pub(crate) const ELEVATION: &[&str] =
+    &["sudo", "su", "doas", "pkexec", "runas", "gsudo", "sudoedit", "run0", "psexec"];
 
 const WRAPPERS: &[&str] = &[
     "env",
@@ -782,20 +853,20 @@ const WRAPPERS: &[&str] = &[
     "!",
 ];
 
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"];
+pub(crate) const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"];
 
-const LANGUAGE_PACKAGE_MANAGERS: &[&str] = &[
+pub(crate) const LANGUAGE_PACKAGE_MANAGERS: &[&str] = &[
     "pip", "pip3", "pipx", "npm", "pnpm", "yarn", "bun", "cargo", "gem", "uv", "conda", "mamba", "go",
     "dotnet",
 ];
 
-const PACKAGE_VERBS: &[&str] =
+pub(crate) const PACKAGE_VERBS: &[&str] =
     &["install", "i", "add", "uninstall", "remove", "rm", "update", "upgrade", "global"];
 
 const NET_DENIED: &[&str] =
     &["start", "stop", "pause", "continue", "user", "localgroup", "share", "use", "accounts", "session"];
 
-fn denied_command(name: &str) -> Option<&'static str> {
+pub(crate) fn denied_command(name: &str) -> Option<&'static str> {
     const PACKAGE: &[&str] = &[
         "apt",
         "apt-get",
@@ -1040,7 +1111,7 @@ fn denied_command(name: &str) -> Option<&'static str> {
 }
 
 /// `C:\Tools\Sudo.EXE` -> `sudo`. Quotes, folders and Windows program extensions are dropped.
-fn command_name(word: &str) -> String {
+pub(crate) fn command_name(word: &str) -> String {
     let unquoted = word.trim_matches(|c| c == '"' || c == '\'');
     let base = unquoted.rsplit(['/', '\\']).next().unwrap_or(unquoted).to_lowercase();
     for extension in [".exe", ".cmd", ".bat", ".com", ".ps1", ".sh"] {
@@ -1063,7 +1134,7 @@ fn is_env_assignment(word: &str) -> bool {
 }
 
 /// Refusals that do not need parsing: markers of secrets anywhere in the text.
-fn raw_text_reason(command: &str) -> Option<String> {
+pub(crate) fn raw_text_reason(command: &str) -> Option<String> {
     let lower = command.to_lowercase().replace('\\', "/");
     const MARKERS: &[&str] = &[
         ".ssh",
@@ -1577,6 +1648,7 @@ mod tests {
             write_roots: vec![root.join("home/work")],
             always_allow: BTreeSet::new(),
             approval_timeout_secs: 5,
+            allowed_programs: default_programs(),
         };
         let guard = Guard::with_places(&policy, &root.join("home"), &root.join("data"));
         Fixture { root, guard }

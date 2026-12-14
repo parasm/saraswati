@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { api, describeError } from '../lib/api';
-import { liveStore, refreshLive, refreshModels, useLive } from '../lib/app';
+import { appStore, findModel, liveStore, refreshLive, refreshModels, useLive } from '../lib/app';
 import { dateTime, gb, percent, plural, tokens, until } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { GpuProcess, MachineReport } from '../lib/types';
 import { IconRefresh } from '../ui/icons';
-import { Banner, ErrorBanner, Skeleton, SkeletonRows, Sparkline, toast, useLoad } from '../ui/primitives';
+import { Banner, ErrorBanner, ModelLabel, Skeleton, SkeletonRows, Sparkline, toast, useLoad } from '../ui/primitives';
 
 const HEADROOM = 0.85;
 
@@ -27,7 +27,7 @@ function summarize(report: MachineReport): string {
     return `${cpu}. No graphics card with readable memory was found, so models run on the processor and will be slow.`;
   }
   const usable = (gpu.vram_total_bytes / 1e9) * HEADROOM;
-  return `${cpu}, and a ${shortGpu(gpu.name)} with ${gb(gpu.vram_total_bytes)} of its own. With nothing else using the card, models that need up to about ${usable.toFixed(0)} GB run entirely on it.`;
+  return `${cpu}, and a ${shortGpu(gpu.name)} with ${gb(gpu.vram_total_bytes)} of its own. With nothing else using the card, models that need up to about ${Math.floor(usable)} GB run entirely on it.`;
 }
 
 export function MachineScreen() {
@@ -36,6 +36,7 @@ export function MachineScreen() {
   const liveError = useStore(liveStore, (s) => s.error);
   const history = useStore(liveStore, (s) => s.history);
   const [unloading, setUnloading] = useState(false);
+  const models = useStore(appStore, (s) => s.models);
   useLive(2000);
 
   const gpu = live?.gpus.find((g) => g.vram_total_bytes != null) ?? null;
@@ -166,6 +167,7 @@ export function MachineScreen() {
                       <div className="row">
                         <span className="dot dot-ok" />
                         <strong className="mono break">{model.name}</strong>
+                        <ModelLabel label={findModel(models, model.name)?.label} />
                       </div>
                       <div className="row-wrap muted num">
                         {model.size_vram_bytes != null ? (

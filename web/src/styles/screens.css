@@ -671,3 +671,13 @@
 .input[aria-invalid='true'] {
   border-color: var(--bad);
 }
+
+.audit-conv .linklike {
+  color: var(--text);
+  text-decoration-color: var(--line-strong);
+}
+
+.audit-conv .linklike:hover {
+  color: var(--accent-text);
+  text-decoration-color: currentColor;
+}

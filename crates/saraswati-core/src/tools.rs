@@ -51,6 +51,16 @@ pub trait Tool: Send + Sync {
     fn set(&self) -> String;
     /// Decides the tier for this exact call. Must not have side effects.
     fn classify(&self, arguments: &Value, guard: &Guard) -> Verdict;
+    /// May a person mark this tool "always allow"? Not for tools whose calls differ too much to
+    /// approve in advance (running programs, writing files, opening things, fetching pages).
+    fn always_allow_eligible(&self) -> bool {
+        true
+    }
+    /// What an "always allow" mark covers. Usually the tool; for tools that take an action id
+    /// (the Sauron bridge) it is the tool plus that id, so one mark never covers every action.
+    fn approval_key(&self, _arguments: &Value) -> String {
+        self.spec().name
+    }
     async fn run(&self, arguments: &Value, context: &ToolContext) -> ToolOutput;
 }
 
@@ -417,6 +427,10 @@ struct WriteFile;
 
 #[async_trait]
 impl Tool for WriteFile {
+    fn always_allow_eligible(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "write_file".into(),
@@ -500,19 +514,23 @@ const OUTPUT_LIMIT_CHARS: usize = 16_000;
 
 #[async_trait]
 impl Tool for RunCommand {
+    fn always_allow_eligible(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> ToolSpec {
-        let shell = if cfg!(windows) { "PowerShell" } else { "sh" };
         ToolSpec {
             name: "run_command".into(),
-            description: format!(
-                "Run a {shell} command in the workspace folder and return its output. Needs the user's approval. \
-                 No admin rights, installers, services or network listeners."
-            ),
+            description: "Start one program in the workspace folder and return its output. Needs the user's approval. \
+                          There is no shell: give a program name and plain arguments (for example `git status`). \
+                          Pipes, `&&`, redirection and variables do not work; make one call per step. Only programs \
+                          the user has allowed can be started."
+                .into(),
             parameters: json!({
                 "type": "object",
                 "required": ["command"],
                 "properties": {
-                    "command": { "type": "string", "description": "The command line to run" },
+                    "command": { "type": "string", "description": "A program name followed by its arguments" },
                     "timeout_secs": { "type": "integer", "minimum": 1, "maximum": 300, "description": "Default 30" }
                 },
                 "additionalProperties": false
@@ -535,28 +553,19 @@ impl Tool for RunCommand {
         let Some(command) = arg_str(arguments, "command") else {
             return ToolOutput::error("no command given");
         };
-        let verdict = context.guard.check_command(command);
-        if verdict.tier == Tier::Never {
-            return ToolOutput::error(verdict.reason);
-        }
+        // The checked words are exactly what is started: no shell reads this line again.
+        let parsed = match context.guard.parse_command(command) {
+            Ok(parsed) => parsed,
+            Err(reason) => return ToolOutput::error(reason),
+        };
         let timeout = arguments.get("timeout_secs").and_then(Value::as_u64).unwrap_or(30).clamp(1, 300);
         let cwd = context.guard.cwd().to_path_buf();
         if let Err(e) = std::fs::create_dir_all(&cwd) {
             return ToolOutput::error(format!("workspace {} is not usable: {e}", cwd.display()));
         }
-        let mut process = match Shell::native() {
-            Shell::PowerShell | Shell::Cmd => {
-                let mut p = tokio::process::Command::new("powershell.exe");
-                p.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
-                p
-            }
-            Shell::Posix => {
-                let mut p = tokio::process::Command::new("sh");
-                p.args(["-c", command]);
-                p
-            }
-        };
-        // Scrubbed environment: only what a shell needs to find programs and a temp folder.
+        let mut process = tokio::process::Command::new(&parsed.program);
+        process.args(&parsed.args);
+        // Scrubbed environment: only what a program needs to be found and to have a temp folder.
         process.env_clear();
         for key in [
             "PATH",
@@ -586,7 +595,7 @@ impl Tool for RunCommand {
         process.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         let child = match process.spawn() {
             Ok(child) => child,
-            Err(e) => return ToolOutput::error(format!("could not start the shell: {e}")),
+            Err(e) => return ToolOutput::error(format!("could not start `{}`: {e}", parsed.program)),
         };
         let waited = tokio::select! {
             _ = context.cancel.cancelled() => return ToolOutput::error("cancelled"),
@@ -651,34 +660,17 @@ fn classify_open(target: &str, guard: &Guard) -> Result<OpenKind, String> {
         }
         let extension =
             cleared.path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        const RUNNABLE: &[&str] = &[
-            "exe",
-            "bat",
-            "cmd",
-            "com",
-            "ps1",
-            "vbs",
-            "js",
-            "jse",
-            "wsf",
-            "msi",
-            "scr",
-            "lnk",
-            "reg",
-            "hta",
-            "sh",
-            "jar",
-            "py",
-            "pif",
-            "cpl",
-            "msc",
-            "url",
-            "appref-ms",
+        // Only plain documents and media are opened. Anything else might be a program, a script,
+        // an installer or a shortcut, and opening it would run it.
+        const DOCUMENTS: &[&str] = &[
+            "txt", "md", "log", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini", "pdf", "png",
+            "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "mp3", "wav", "flac", "ogg", "m4a", "mp4",
+            "mkv", "webm", "mov", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub",
         ];
-        if RUNNABLE.contains(&extension.as_str()) {
-            return Err(
-                "opening a program or script file would run it; use run_command so it can be checked".into(),
-            );
+        if !cleared.path.is_dir() && !DOCUMENTS.contains(&extension.as_str()) {
+            return Err(format!(
+                "only folders, documents and media files can be opened; `.{extension}` files might run something"
+            ));
         }
         return Ok(OpenKind::Path(cleared.path));
     }
@@ -699,6 +691,10 @@ fn classify_open(target: &str, guard: &Guard) -> Result<OpenKind, String> {
 
 #[async_trait]
 impl Tool for OpenTarget {
+    fn always_allow_eligible(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "open".into(),
@@ -870,6 +866,10 @@ pub fn html_to_text(html: &str) -> String {
 
 #[async_trait]
 impl Tool for WebFetch {
+    fn always_allow_eligible(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "web_fetch".into(),
@@ -1122,6 +1122,7 @@ mod tests {
             write_roots: vec![root.join("home/work")],
             always_allow: BTreeSet::new(),
             approval_timeout_secs: 5,
+            allowed_programs: crate::permissions::default_programs(),
         };
         let guard = Arc::new(Guard::with_places(&policy, &root.join("home"), &root.join("data")));
         Sandbox {
@@ -1198,28 +1199,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn commands_run_in_the_workspace_with_a_scrubbed_environment() {
+    async fn commands_start_one_program_in_the_workspace() {
         let s = sandbox();
-        // SAFETY-free: set through the process environment API before spawning.
         let run = ToolRegistry::builtin().get("run_command").unwrap();
-        let args = json!({"command": "echo saraswati-ok"});
+        let args = json!({"command": "hostname"});
         assert_eq!(run.classify(&args, &s.context.guard).tier, Tier::Ask);
         let out = run.run(&args, &s.context).await;
-        assert!(
-            out.content.contains("saraswati-ok") && out.content.contains("exit code: 0"),
-            "{}",
-            out.content
-        );
+        assert!(out.content.contains("exit code: 0") && out.content.contains("stdout:"), "{}", out.content);
 
-        let pwd = if cfg!(windows) { "(Get-Location).Path" } else { "pwd" };
-        let out = run.run(&json!({ "command": pwd }), &s.context).await;
-        assert!(out.content.to_lowercase().contains("work"), "{}", out.content);
+        // The working folder is the workspace: `git init` leaves its folder there.
+        let out = run.run(&json!({"command": "git init -q"}), &s.context).await;
+        if !out.is_error {
+            assert!(s.root.join("home/work/.git").is_dir(), "git ran somewhere else: {}", out.content);
+        }
 
-        let refused = json!({"command": "sudo ls"});
-        assert_eq!(run.classify(&refused, &s.context.guard).tier, Tier::Never);
-        assert!(run.run(&refused, &s.context).await.is_error);
+        for refused in [
+            "sudo ls",
+            "hostname | sort",
+            "hostname && whoami",
+            "powershell -c ls",
+            "echo hi > x.txt",
+            "notaprogram",
+        ] {
+            let args = json!({ "command": refused });
+            assert_eq!(run.classify(&args, &s.context.guard).tier, Tier::Never, "{refused}");
+            assert!(run.run(&args, &s.context).await.is_error, "{refused}");
+        }
+        assert!(!s.root.join("home/work/x.txt").exists());
+    }
 
-        let slow = if cfg!(windows) { "Start-Sleep -Seconds 20" } else { "sleep 20" };
+    #[tokio::test]
+    async fn a_slow_program_is_stopped_at_the_timeout() {
+        let mut s = sandbox();
+        // `ping` is not on the default list; this test adds it the way a person would.
+        let mut policy = Policy {
+            read_roots: vec![s.root.join("home/docs")],
+            write_roots: vec![s.root.join("home/work")],
+            always_allow: BTreeSet::new(),
+            approval_timeout_secs: 5,
+            allowed_programs: crate::permissions::default_programs(),
+        };
+        policy.allowed_programs.insert(if cfg!(windows) { "ping".into() } else { "sleep".into() });
+        s.context.guard = Arc::new(Guard::with_places(&policy, &s.root.join("home"), &s.root.join("data")));
+        let run = ToolRegistry::builtin().get("run_command").unwrap();
+        let slow = if cfg!(windows) { "ping -n 30 127.0.0.1" } else { "sleep 20" };
         let out = run.run(&json!({"command": slow, "timeout_secs": 1}), &s.context).await;
         assert!(out.content.contains("timed out"), "{}", out.content);
     }
@@ -1237,8 +1260,11 @@ mod tests {
         assert_eq!(tier("shutdown"), Tier::Never);
         assert_eq!(tier("notepad & calc"), Tier::Never);
         assert_eq!(tier(&text(&s.root.join("home/outside/secret.txt"))), Tier::Never);
-        std::fs::write(s.root.join("home/docs/run.bat"), "echo").unwrap();
-        assert_eq!(tier(&text(&s.root.join("home/docs/run.bat"))), Tier::Never);
+        for name in ["run.bat", "page.html", "tool.pyw", "setup.msix", "link.scf", "noextension"] {
+            std::fs::write(s.root.join("home/docs").join(name), "x").unwrap();
+            assert_eq!(tier(&text(&s.root.join("home/docs").join(name))), Tier::Never, "{name}");
+        }
+        assert_eq!(tier(&text(&s.root.join("home/docs"))), Tier::Ask, "a folder can be opened");
 
         let fetch = registry.get("web_fetch").unwrap();
         let tier = |url: &str| fetch.classify(&json!({ "url": url }), &s.context.guard).tier;

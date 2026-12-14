@@ -57,7 +57,8 @@ test.describe('Saraswati web UI', () => {
     await expect(card.getByTestId('tool-arguments')).toContainText('ui-test.txt');
     await expect(card.getByTestId('tool-arguments')).toContainText('hello');
     await expect(card.getByTestId('tool-deny')).toBeVisible();
-    await expect(card.getByTestId('tool-always')).toBeVisible();
+    // "Always allow" is offered, unless the server says this tool must ask every time.
+    await expect(card.locator('[data-testid="tool-always"], [data-testid="tool-always-unavailable"]')).toBeVisible();
     // Nothing is written while the request is waiting.
     expect(filesUnder(backend.outDir)).toEqual([]);
 

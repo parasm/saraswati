@@ -312,49 +312,41 @@ Short file names used below:
 - `crates/saraswati-server/src/lib.rs` 95 to 101: with remote access on, only the Tailscale IP is
   an accepted `Host`. The machine's MagicDNS name gets 403. This is safe but will look broken.
 
-## The rename in progress
+## The rename
 
-These are about the rename itself, read from `scripts/rename-project.mjs` and the state of the
-disk at 01:01. They are not differences between the code and the brief.
+These are about the rename itself, from `scripts/rename-project.mjs` and the state of the disk at
+01:03 on 2026-12-14, after the rename landed. They are not differences between the code and the
+brief.
 
-### R1. Medium: the UI tests can end up running against the real data folder
+### R1. Low: the UI test backend still points at the old binary and the old variable prefix
 
 - **Where:** `web/tests/backend.ts` 16 to 18 and 74 to 83. `web/` is on the script's skip list.
-- **What:** the UI test backend isolates itself with `HEARTH_DATA_DIR` (it builds the name from
-  `ENV_PREFIX = 'HEARTH'`) and starts `target/ui-test/hearth.exe`. A renamed binary reads
-  `SARASWATI_DATA_DIR` only (`crates/saraswati-core/src/paths.rs` 11). If the binary path in that
-  file is updated and the prefix is not, the tests run `models default`, `models set` and
-  `config folders --read <sandbox> --write <out>` against `~/.saraswati`: the real default model,
-  context setting and allowed folders are overwritten and test conversations land in the real
-  database. The file was being edited at 01:00:40, so this may already be handled.
-- **Label:** confirmed by reading the two files; the outcome depends on how `web/` is renamed.
-- **Smallest fix:** change `ENV_PREFIX` and `BINARY` in the same edit, and make the test backend
-  fail if the server reports a data folder other than its temporary one (`GET /api/settings`
-  returns `paths.data_dir`).
+- **What:** `BINARY` is `target/ui-test/hearth.exe` and `ENV_PREFIX` is `'HEARTH'`. That pair is
+  consistent, so the tests are isolated, but `hearth.exe` there is the build from 23:56 and does
+  not contain later changes; a `saraswati.exe` copy appeared beside it at 01:03. Until the file is
+  switched, check 13 exercises a stale binary. The two constants must change in the same edit:
+  the renamed binary reads `SARASWATI_DATA_DIR` only (`crates/saraswati-core/src/paths.rs` 11),
+  so with the new binary and the old prefix the tests would run `models default`, `models set`
+  and `config folders` against `~/.saraswati` and write test conversations into the real
+  database.
+- **Label:** confirmed by reading; `web/` was still being written.
+- **Smallest fix:** change `BINARY`, `ENV_PREFIX` and `SERVING_LINE` together, and make the test
+  backend fail if `GET /api/settings` reports a `paths.data_dir` other than its temporary folder.
 
-### R2. Medium: existing data is under the old names and nothing moves it
+### R2. Checked: the existing data was carried over
 
-- **Where:** `crates/saraswati-core/src/paths.rs` 17 to 19 and 46 to 48 after the rename;
-  `scripts/rename-project.mjs` rewrites text and moves crate folders only.
-- **What:** `~/.hearth` exists (`hearth.db`, `models`, `run`); `~/.saraswati` does not. After the
-  rename the program opens `~/.saraswati/saraswati.db` and starts empty: conversations, settings,
-  the access token, model registrations and every benchmark row are left behind (check 12 then
-  fails), and the PID files in `~/.hearth/run` are no longer seen, so an Ollama that the old
-  binary started is treated as "not started by us" and is never stopped. Moving the folder is not
-  enough: the database file name changes too, its `-wal` and `-shm` files must move with it while
-  no process has it open, and the llama.cpp model's absolute path stored in the `models` table
-  still points into `~/.hearth/models/gguf`.
-- **Label:** confirmed by reading and by listing the two folders.
-- **Smallest fix:** stop the old server and runtimes first; then, on first start, if
-  `~/.saraswati` is absent and `~/.hearth` exists, move the folder, rename the three database
-  files, and rewrite stored paths that start with the old folder. Record it in `DECISIONS.md`.
+- `~/.hearth` is gone and `~/.saraswati` holds `saraswati.db`, `models/gguf` (the 22 GB GGUF) and
+  `run/ollama.pid`. There are no leftover `-wal` or `-shm` files, so the database was closed when
+  it was moved. A text search of the database finds no remaining `hearth` string, so no stored
+  path points at the old folder. The workspace is now `~/saraswati-workspace`.
+- One thing to confirm by hand: `run/ollama.pid` dates from 23:48. If that Ollama is still
+  running, `saraswati runtime status` should report it as started by Saraswati.
 
-### R3. Low: one literal from the brief is renamed
+### R3. Low: one literal from the brief was renamed
 
 - The script protects `HEARTH_OK` but not `hearth_pwned`, which section 8 check 9 quotes
-  literally. `scripts/accept.sh` 308 to 323 and the tests in `permissions.rs` will use
-  `saraswati_pwned`. The check still tests the same thing; add the string to the protected list
-  if the brief's wording is to be kept.
+  literally. `scripts/accept.sh` 308 to 322 now says `saraswati_pwned`. The check still tests the
+  same thing; add the string to the protected list if the brief's wording is to be kept.
 
 ## Checked and found correctly implemented
 

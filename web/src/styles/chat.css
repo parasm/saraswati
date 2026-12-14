@@ -1317,3 +1317,18 @@
 :root[data-short='true'] .empty-strings {
   display: none;
 }
+
+/* Replies that belong to one turn (a tool call, then the answer) sit closer together. */
+.msg-assistant + .msg-assistant {
+  margin-top: calc(var(--s-3) - var(--s-5));
+}
+
+:root[data-layout='compact'] .msg-assistant + .msg-assistant {
+  margin-top: calc(var(--s-2) - var(--s-4));
+}
+
+.msg-empty {
+  color: var(--text-3);
+  font-size: var(--t-ui);
+  font-style: italic;
+}

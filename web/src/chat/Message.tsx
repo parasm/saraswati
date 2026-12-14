@@ -219,6 +219,11 @@ export const AssistantMessage = memo(function AssistantMessage(props: {
           <Markdown source={message.content} streaming={message.streaming} />
         </div>
       )}
+      {!message.streaming && !message.content.trim() && message.tools.length === 0 && message.stats && !message.stats.cancelled && (
+        <p className="msg-empty" data-testid="empty-answer">
+          The model finished without writing an answer. Regenerate, or ask it to say what it did.
+        </p>
+      )}
       {message.tools.map((tool) => (
         <ToolCard key={tool.id} tool={tool} conversationId={props.conversationId} />
       ))}

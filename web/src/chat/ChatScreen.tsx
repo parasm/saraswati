@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { appStore, findModel, navigate, refreshModels, useLive, type Layout } from '../lib/app';
+import { appStore, findModel, focusWanted, navigate, refreshModels, requestFocus, useLive, type Layout } from '../lib/app';
 import { describeError } from '../lib/api';
 import { tokens } from '../lib/format';
 import { useStore } from '../lib/store';
@@ -68,9 +68,13 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
 
   useEffect(() => {
     if (!compact) return;
-    const open = () => setDrawer(true);
-    window.addEventListener('saraswati:open-list', open);
-    return () => window.removeEventListener('saraswati:open-list', open);
+    // The search box lives in the drawer here: open it so the box can take the focus.
+    const open = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === 'search') setDrawer(true);
+    };
+    if (focusWanted('search')) setDrawer(true);
+    window.addEventListener('saraswati:focus', open);
+    return () => window.removeEventListener('saraswati:focus', open);
   }, [compact]);
 
   const settings = activeId === DRAFT_ID ? draft : (conv?.conversation ?? null);
@@ -93,11 +97,12 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const current = chatStore.get().convs[activeId];
-      if (current && (current.running || current.remoteRunning) && !current.stopping) {
+      if (drawer) {
+        event.preventDefault();
+        setDrawer(false);
+      } else if (current && (current.running || current.remoteRunning) && !current.stopping) {
         event.preventDefault();
         void stopTurn(activeId);
-      } else if (drawer) {
-        setDrawer(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -137,7 +142,8 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
       onOpen={(next) => navigate('chat', next)}
       onNew={() => {
         navigate('chat', null);
-        window.dispatchEvent(new Event('saraswati:focus-composer'));
+        setDrawer(false);
+        requestFocus('composer');
       }}
       onDeleted={(deleted) => {
         if (deleted === id) navigate('chat', null);

@@ -153,6 +153,44 @@ export function useRoute(): Route {
   return route;
 }
 
+// --- focus requests --------------------------------------------------------------------------------
+
+export type FocusTarget = 'search' | 'composer';
+let pendingFocus: FocusTarget | null = null;
+
+/**
+ * Asks for the conversation search or the message box to take focus. The target may not be on
+ * screen yet (another screen is open, or the list is in a closed drawer), so the request is
+ * remembered until the target appears and takes it.
+ */
+export function requestFocus(target: FocusTarget): void {
+  pendingFocus = target;
+  window.dispatchEvent(new CustomEvent<FocusTarget>('saraswati:focus', { detail: target }));
+}
+
+export function focusWanted(target: FocusTarget): boolean {
+  return pendingFocus === target;
+}
+
+export function takeFocus(target: FocusTarget): boolean {
+  if (pendingFocus !== target) return false;
+  pendingFocus = null;
+  return true;
+}
+
+/** Runs `focus` now if it was asked for, and again whenever it is asked for while mounted. */
+export function useFocusRequest(target: FocusTarget, focus: () => void): void {
+  useEffect(() => {
+    const run = () => {
+      if (takeFocus(target)) focus();
+    };
+    run();
+    window.addEventListener('saraswati:focus', run);
+    return () => window.removeEventListener('saraswati:focus', run);
+    // `focus` only touches refs, so the first one is as good as any later one.
+  }, [target]);
+}
+
 // --- layout -------------------------------------------------------------------------------------
 
 export type Layout = 'wide' | 'medium' | 'compact';

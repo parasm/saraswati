@@ -842,17 +842,17 @@ async fn turn(
 ) -> ApiResult<Response> {
     let app = state.app.clone();
     app.store.get_conversation(&id)?;
-    if state.turns.lock().await.contains_key(&id) {
-        return Err(ApiError(StatusCode::CONFLICT, "this conversation is already generating a reply".into()));
-    }
     let messages = app.store.list_messages(&id)?;
+    // Nothing is deleted here: the turn removes the old messages itself, and only once the model
+    // is ready, so a runtime that is down never costs the person the reply being regenerated.
+    let mut truncate_from = None;
     let input = if body.regenerate {
         let last_user = messages
             .iter()
             .rev()
             .find(|m| m.role == "user")
             .ok_or_else(|| ApiError::bad("there is nothing to regenerate"))?;
-        app.store.truncate_from(&id, last_user.seq + 1)?;
+        truncate_from = Some(last_user.seq + 1);
         None
     } else {
         if body.text.trim().is_empty() && body.images.is_empty() {
@@ -866,7 +866,7 @@ async fn turn(
             if target.role != "user" {
                 return Err(ApiError::bad("only your own messages can be edited"));
             }
-            app.store.truncate_from(&id, seq)?;
+            truncate_from = Some(seq);
         }
         Some(UserInput { text: body.text.clone(), images: body.images.clone() })
     };
@@ -879,9 +879,20 @@ async fn turn(
         max_steps: None,
         num_ctx: None,
         temperature: None,
+        truncate_from,
     };
     let cancel = CancellationToken::new();
-    state.turns.lock().await.insert(id.clone(), cancel.clone());
+    {
+        // Check and claim in one step, so two requests cannot both start a turn.
+        let mut turns = state.turns.lock().await;
+        if turns.contains_key(&id) {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "this conversation is already generating a reply".into(),
+            ));
+        }
+        turns.insert(id.clone(), cancel.clone());
+    }
     let (tx, rx) = mpsc::channel::<AgentEvent>(512);
     let (out_tx, out_rx) = mpsc::channel::<Value>(512);
     let relay = tokio::spawn(async move {
@@ -962,7 +973,13 @@ async fn tools(State(state): State<AppState>) -> ApiResult<Json<Value>> {
             };
             json!({
                 "name": spec.name, "description": spec.description, "parameters": spec.parameters, "set": set,
-                "tier": tier, "always_allow": guard.is_always_allowed(&spec.name), "source": source,
+                "tier": tier, "source": source,
+                "always_allow_eligible": tier == Tier::Ask && tool.always_allow_eligible(),
+                "always_allow": tool.always_allow_eligible() && guard.is_always_allowed(&spec.name),
+                // Marks that cover one action of this tool, for example `sauron__run_action:sauron:reload`.
+                "always_allow_actions": policy.always_allow.iter()
+                    .filter_map(|key| key.strip_prefix(&format!("{}:", spec.name)).map(str::to_string))
+                    .collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -990,6 +1007,8 @@ struct PolicyBody {
     write_roots: Option<Vec<String>>,
     approval_timeout_secs: Option<u64>,
     max_steps: Option<u32>,
+    /// Programs `run_command` may start (names only).
+    allowed_programs: Option<Vec<String>>,
 }
 
 async fn set_policy(State(state): State<AppState>, Json(body): Json<PolicyBody>) -> ApiResult<Json<Value>> {
@@ -1033,6 +1052,14 @@ async fn set_policy(State(state): State<AppState>, Json(body): Json<PolicyBody>)
     if let Some(seconds) = body.approval_timeout_secs {
         policy.approval_timeout_secs = seconds.clamp(5, 3600);
     }
+    if let Some(programs) = body.allowed_programs {
+        let mut list = std::collections::BTreeSet::new();
+        for name in programs.iter().filter(|n| !n.trim().is_empty()) {
+            // Shells, elevation and the other hard-coded categories can never be put on the list.
+            list.insert(saraswati_core::direct::listable_program(name).map_err(ApiError::bad)?);
+        }
+        policy.allowed_programs = list;
+    }
     app.settings.set_policy(&policy)?;
     if let Some(steps) = body.max_steps {
         app.settings.set_max_steps(steps)?;
@@ -1053,8 +1080,22 @@ async fn always_allow(
     let app = &state.app;
     let mut policy = app.settings.policy()?;
     if body.allow {
-        if app.tools().get(&body.tool).is_none() {
+        // The mark is either a tool name or `tool:action id` (one Sauron action).
+        let registry = app.tools();
+        let tool_name = registry
+            .all()
+            .iter()
+            .map(|t| t.spec().name)
+            .filter(|name| body.tool == *name || body.tool.starts_with(&format!("{name}:")))
+            .max_by_key(String::len);
+        let Some(tool) = tool_name.and_then(|name| registry.get(&name)) else {
             return Err(ApiError::not_found(format!("no tool named `{}`", body.tool)));
+        };
+        if !tool.always_allow_eligible() {
+            return Err(ApiError::bad(format!(
+                "`{}` cannot be marked always allow: each of its calls is different, so each one is asked about",
+                tool.spec().name
+            )));
         }
         policy.always_allow.insert(body.tool);
     } else {

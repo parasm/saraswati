@@ -158,8 +158,26 @@ impl Saraswati {
     pub async fn installed_models(&self) -> Result<Vec<ModelInfo>> {
         let mut all = Vec::new();
         for provider in self.providers()? {
+            if provider.kind() == "llamacpp" {
+                // llama-server only knows the model it is running; the registrations are Saraswati's.
+                continue;
+            }
             if let Ok(models) = provider.list_models().await {
                 all.extend(models);
+            }
+        }
+        for saved in self.store.list_models()? {
+            if saved.provider == "llamacpp" && !all.iter().any(|m| m.name == saved.name) {
+                all.push(ModelInfo {
+                    name: saved.name.clone(),
+                    provider: saved.provider.clone(),
+                    size_bytes: saved
+                        .notes
+                        .as_ref()
+                        .and_then(|n| n.get("size_bytes"))
+                        .and_then(|v| v.as_u64()),
+                    ..Default::default()
+                });
             }
         }
         Ok(all)

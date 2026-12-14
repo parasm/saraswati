@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useFocusRequest } from '../lib/app';
 import { dataUrl } from '../lib/format';
 import { IconImage, IconSend, IconStop, IconX } from '../ui/icons';
 import { toast } from '../ui/primitives';
@@ -56,16 +57,15 @@ export function Composer(props: {
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
 
+  useFocusRequest('composer', () => area.current?.focus());
+
   useEffect(() => {
-    const focus = () => area.current?.focus();
     const fill = (event: Event) => {
       setText((event as CustomEvent<string>).detail);
       area.current?.focus();
     };
-    window.addEventListener('saraswati:focus-composer', focus);
     window.addEventListener('saraswati:fill-composer', fill);
     return () => {
-      window.removeEventListener('saraswati:focus-composer', focus);
       window.removeEventListener('saraswati:fill-composer', fill);
     };
   }, []);
@@ -236,7 +236,7 @@ export function Composer(props: {
           <kbd>Esc</kbd> stop
         </span>
         <span>
-          <kbd>?</kbd> shortcuts
+          <kbd>Ctrl</kbd> <kbd>/</kbd> shortcuts
         </span>
       </div>
     </div>

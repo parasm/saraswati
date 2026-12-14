@@ -5,7 +5,7 @@ import { api, describeError } from '../lib/api';
 import { navigate } from '../lib/app';
 import { compactJson, dateTime, plural } from '../lib/format';
 import type { AuditEntry, Conversation, McpStatus, Policy, ToolInfo, ToolsResponse } from '../lib/types';
-import { IconFolder, IconLock, IconPlug, IconPlus, IconRefresh, IconSearch, IconX } from '../ui/icons';
+import { IconChevronRight, IconFolder, IconLock, IconPlug, IconPlus, IconRefresh, IconSearch, IconX } from '../ui/icons';
 import { Banner, ErrorBanner, SkeletonRows, Switch, toast, useLoad } from '../ui/primitives';
 
 const TIER_TEXT: Record<string, { label: string; cls: string; note: string }> = {
@@ -100,7 +100,12 @@ export function ToolsScreen() {
                         </div>
                         <p className="soft">{tool.description}</p>
                       </div>
-                      {tool.tier === 'ask' && (
+                      {tool.tier === 'ask' && tool.always_allow_eligible === false && (
+                        <span className="hint toolrow-switch" data-testid="always-allow-unavailable">
+                          Asks every time
+                        </span>
+                      )}
+                      {tool.tier === 'ask' && tool.always_allow_eligible !== false && (
                         <label className="toolrow-switch">
                           <span className="hint">Always allow</span>
                           <Switch
@@ -151,7 +156,7 @@ export function ToolsScreen() {
           <section className="section" aria-labelledby="folders-title">
             <div className="section-head">
               <h2 className="section-title" id="folders-title">
-                Allowed folders
+                Folders and programs
               </h2>
             </div>
             {data ? (
@@ -183,6 +188,9 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
   const [read, setRead] = useState(policy.read_roots);
   const [write, setWrite] = useState(policy.write_roots);
   const [timeoutSecs, setTimeoutSecs] = useState(String(policy.approval_timeout_secs));
+  // Older servers have no program list; the editor is shown only when the server sends one.
+  const hasPrograms = Array.isArray(policy.allowed_programs);
+  const [programs, setPrograms] = useState(policy.allowed_programs ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -190,23 +198,26 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
     setRead(policy.read_roots);
     setWrite(policy.write_roots);
     setTimeoutSecs(String(policy.approval_timeout_secs));
+    setPrograms(policy.allowed_programs ?? []);
   }, [policy]);
 
   const dirty =
     read.join('\n') !== policy.read_roots.join('\n') ||
     write.join('\n') !== policy.write_roots.join('\n') ||
-    timeoutSecs !== String(policy.approval_timeout_secs);
+    timeoutSecs !== String(policy.approval_timeout_secs) ||
+    programs.join('\n') !== (policy.allowed_programs ?? []).join('\n');
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
       const body: Record<string, unknown> = { read_roots: read, write_roots: write };
+      if (hasPrograms) body['allowed_programs'] = programs;
       const seconds = Number(timeoutSecs);
       if (Number.isFinite(seconds) && seconds > 0) body['approval_timeout_secs'] = Math.round(seconds);
       const result = await api<{ policy: Policy }>('/policy', { method: 'PUT', body });
       onSaved(result.policy);
-      toast('Folder rules saved.');
+      toast('Permissions saved.');
     } catch (e) {
       setError(describeError(e));
     } finally {
@@ -230,6 +241,19 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
         onChange={setWrite}
         testId="write-roots"
       />
+      {hasPrograms && (
+        <PathList
+          title="Programs run_command may start"
+          hint="Program names, such as git or python. A command that starts anything else is refused."
+          paths={programs}
+          onChange={setPrograms}
+          testId="allowed-programs"
+          placeholder="git"
+          addLabel="Add a program run_command may start"
+          empty="No programs: run_command cannot start anything."
+          icon="program"
+        />
+      )}
       <div className="field" style={{ maxWidth: '16rem' }}>
         <label htmlFor="approval-timeout">Approval wait (seconds)</label>
         <input
@@ -241,11 +265,11 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
         />
         <span className="hint">An unanswered request counts as "deny" after this long.</span>
       </div>
-      {error && <ErrorBanner message={`The folders were not saved. ${error}`} />}
+      {error && <ErrorBanner message={`The changes were not saved. ${error}`} />}
       <div className="row">
         <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || saving} onClick={() => void save()} data-testid="save-folders">
           {saving && <span className="spinner" />}
-          Save folders
+          Save permissions
         </button>
         {dirty && (
           <button
@@ -255,6 +279,7 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
               setRead(policy.read_roots);
               setWrite(policy.write_roots);
               setTimeoutSecs(String(policy.approval_timeout_secs));
+              setPrograms(policy.allowed_programs ?? []);
               setError(null);
             }}
           >
@@ -266,7 +291,17 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
   );
 }
 
-function PathList(props: { title: string; hint: string; paths: string[]; onChange: (paths: string[]) => void; testId: string }) {
+function PathList(props: {
+  title: string;
+  hint: string;
+  paths: string[];
+  onChange: (paths: string[]) => void;
+  testId: string;
+  placeholder?: string;
+  addLabel?: string;
+  empty?: string;
+  icon?: 'folder' | 'program';
+}) {
   const [draft, setDraft] = useState('');
   const add = () => {
     const value = draft.trim().replace(/^"|"$/g, '');
@@ -278,10 +313,10 @@ function PathList(props: { title: string; hint: string; paths: string[]; onChang
     <div className="field" data-testid={props.testId}>
       <span className="label">{props.title}</span>
       <ul className="plain-list paths">
-        {props.paths.length === 0 && <li className="muted">No folders.</li>}
+        {props.paths.length === 0 && <li className="muted">{props.empty ?? 'No folders.'}</li>}
         {props.paths.map((path) => (
           <li key={path}>
-            <IconFolder small />
+            {props.icon === 'program' ? <IconChevronRight small /> : <IconFolder small />}
             <span className="mono break grow">{path}</span>
             <button
               type="button"
@@ -299,8 +334,8 @@ function PathList(props: { title: string; hint: string; paths: string[]; onChang
           className="input mono"
           value={draft}
           spellCheck={false}
-          placeholder="C:\Users\you\Documents\notes"
-          aria-label={`Add a folder that tools ${props.title.toLowerCase()}`}
+          placeholder={props.placeholder ?? 'C:\\Users\\you\\Documents\\notes'}
+          aria-label={props.addLabel ?? `Add a folder that tools ${props.title.toLowerCase()}`}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

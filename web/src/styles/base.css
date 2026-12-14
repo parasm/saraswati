@@ -842,3 +842,11 @@ kbd {
     border-right-color: var(--accent-text);
   }
 }
+
+/* A disabled primary button is plainly inactive rather than a dimmed accent. */
+.btn-primary:disabled {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--text-3);
+  opacity: 1;
+}

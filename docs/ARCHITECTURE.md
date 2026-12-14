@@ -59,8 +59,8 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 ## The safety boundary
 
 The model is untrusted; `permissions.rs` decides. Paths are canonicalized (links resolved)
-before they are compared with the allowed folders. Command lines are split into every
-segment a shell would run (pipes, `&&`, `;`, subshells, substitutions) and each is checked.
+before they are compared with the allowed folders. Commands never go through a shell: `run_command` starts one program from a list the owner
+controls, with literal arguments, and every argument must resolve inside the allowed folders.
 Credentials, elevation, package and service managers, disk, boot and power commands,
 listeners, and Saraswati's own data are refused in code, not by asking the model nicely.
 MCP and Sauron tools are Ask-tier until one is marked "always allow". The server binds

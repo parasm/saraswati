@@ -141,3 +141,51 @@ was run: every tool is an unpacked archive under `tools/`, removable by deleting
   runtime and the build session run from inside it. To rename it: quit Saraswati,
   `saraswati runtime stop`, close any terminal in the folder, rename the folder, then run
   `scripts\release.ps1` from the new location (it rewrites `~/.saraswati/install.json`).
+
+## D-012: `run_command` has no shell (2026-12-14)
+
+- **What the review found** (`docs/REVIEW_v1.md`, findings 1 to 3, all critical): the first
+  command checker screened PowerShell text. A shell is a programming language, and the reviewer
+  showed three ways around any text screen: a comment hiding a second line, a program named in
+  an argument (`Start-Process -FilePath shutdown`, `python -c`, a piped shell), and paths that
+  are computed or matched by wildcard instead of written out.
+- **Choice:** tools do not get a shell. `run_command` starts **one program with literal
+  arguments** (`crates/saraswati-core/src/direct.rs`). The program must be on a list the owner
+  controls (default on Windows: git, where, whoami, hostname, findstr, tree, tasklist, sort,
+  fc). Shell operators are refused. Every argument is resolved as a possible path and must be
+  inside the allowed folders; programs that can write may only be pointed inside the
+  workspace. The checked words are exactly what is started.
+- **Still refused whatever is on the list:** shells, elevation, package and service managers,
+  disk, boot and power commands, listeners, credential tools, and Saraswati's own programs.
+- **What this costs:** no pipes, redirection or one-liners. The model makes one call per step
+  and uses the file tools for reading and writing.
+- **What it does not solve, said plainly:** a program that runs code does what the code says.
+  If the owner adds `python`, `node`, `cargo` or `npm` to the list, a script in the workspace
+  can do anything the owner can, and the folder boundary no longer holds for that program.
+  `git` can be made to run other programs through its own configuration, so tools may not
+  write inside a `.git` folder and may not use `git config` or `git -c`. A real boundary for
+  arbitrary programs needs an operating-system sandbox, which is not built.
+- **Alternatives:** keep extending the text screen (the review shows why that does not
+  converge); a Windows sandbox with a restricted token or AppContainer (stronger, but needs
+  unsafe Win32 code and access-control changes on the owner's folders; a later step).
+
+## D-013: What was done with the review (2026-12-14)
+
+All 20 findings in `docs/REVIEW_v1.md` were read. Fixed, each with a test or an acceptance
+case: 1 to 3 (D-012), 4 (network paths refused before the file system is touched), 5 ("always
+allow" is refused for run_command, write_file, open and web_fetch, and is per action id for
+the Sauron bridge), 6 (regenerate and edit delete nothing until the model is ready), 7 (a
+turn that cannot fit the context is refused with a message; CJK text is counted one token
+per character), 8 (llama.cpp models appear in listings and in check 12), 9, 10, 14 and 15
+(the acceptance checks: letters-only code word, a real approve and deny through the API,
+the injection check also run with approvals given, streaming means at least two pieces, GPU
+share compared byte for byte), 11 (approval ids are made unique), 12 (`open` uses an
+allow-list of document types), 13 (commands may not address this computer or the local
+network), 16 (PID files record the start time), 17 (every tool call of a stopped turn gets
+a stored result), 19 (reserved device names), 20 (the turn route claims its slot atomically).
+
+Left as they are, knowingly: 18 (a tool whose JSON Schema cannot be compiled is still called
+with object arguments: this can only be an MCP server's own broken schema, and the call
+still needs approval) and the second half of 20 (with remote access on, only the Tailscale
+address is accepted as a Host, not the MagicDNS name; remote access is off and Tailscale is
+not installed).

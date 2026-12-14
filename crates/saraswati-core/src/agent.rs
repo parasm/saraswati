@@ -44,6 +44,10 @@ pub struct TurnOptions {
     pub max_steps: Option<u32>,
     pub num_ctx: Option<u32>,
     pub temperature: Option<f32>,
+    /// Remove this stored message and everything after it before the turn runs (regenerate,
+    /// edit-and-resend). Done only once the model is known to be ready, so a failure to start
+    /// never costs the person the old reply.
+    pub truncate_from: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -156,7 +160,11 @@ fn tool_rules(workspace: &str, read_roots: &[String]) -> String {
 /// Rough token estimate: about 3.2 characters per token plus a few tokens of framing per message.
 /// It errs high on purpose, so trimming happens before the runtime would cut anything off.
 pub fn estimate_tokens(text: &str) -> u64 {
-    (text.chars().count() as u64).div_ceil(3) + 6
+    // Latin text runs at three to four characters per token; CJK and other non-ASCII scripts are
+    // closer to one token per character, so those are counted one for one.
+    let (ascii, other) =
+        text.chars().fold((0u64, 0u64), |(a, o), c| if c.is_ascii() { (a + 1, o) } else { (a, o + 1) });
+    ascii.div_ceil(3) + other + 6
 }
 
 fn message_tokens(message: &ChatMessage) -> u64 {
@@ -377,6 +385,9 @@ pub async fn run_turn(
         app.store.update_conversation(&conversation)?;
     }
 
+    if let Some(seq) = options.truncate_from {
+        app.store.truncate_from(&conversation.id, seq)?;
+    }
     if let Some(input) = input {
         app.store.append_message(StoredMessage {
             conversation_id: conversation.id.clone(),
@@ -446,6 +457,18 @@ pub async fn run_turn(
             })
             .await;
         }
+        if report.estimated_tokens > num_ctx as u64 {
+            // Trimming could not make it fit (one message is larger than the whole window).
+            // Sending it would let the runtime cut it off silently, so nothing is sent.
+            let message = format!(
+                "This turn needs about {} tokens, more than the model's context of {num_ctx}. Nothing was sent. \
+                 Shorten the message or raise the model's context on the Models screen.",
+                report.estimated_tokens
+            );
+            emit.send(AgentEvent::Error { message: message.clone() }).await;
+            summary.error = Some(message);
+            break;
+        }
 
         let request = ChatRequest {
             model: resolved.name.clone(),
@@ -479,7 +502,13 @@ pub async fn run_turn(
                         content.push_str(&text);
                         emit.send(AgentEvent::Content { text }).await;
                     }
-                    Some(ChatEvent::ToolCall(call)) => calls.push(call),
+                    Some(ChatEvent::ToolCall(mut call)) => {
+                        // Runtimes hand out short ids that can repeat across conversations. Approvals
+                        // and results are matched by this id, so it is made unique here.
+                        let unique = uuid::Uuid::new_v4().simple().to_string();
+                        call.id = format!("{}-{}", call.id, &unique[..12]);
+                        calls.push(call);
+                    }
                     None => {
                         if outcome.is_none() {
                             outcome = Some((&mut chat).await);
@@ -548,7 +577,7 @@ pub async fn run_turn(
         }
 
         // Run the requested tools, one at a time, in the order the model gave them.
-        for call in &calls {
+        for (index, call) in calls.iter().enumerate() {
             summary.tool_calls += 1;
             let result_text = handle_call(
                 app,
@@ -578,11 +607,13 @@ pub async fn run_turn(
                 ..Default::default()
             })?;
             if let Some(reason) = stop {
+                store_unrun(app, &conversation.id, &calls[index + 1..])?;
                 emit.send(AgentEvent::Error { message: reason.clone() }).await;
                 summary.error = Some(reason);
                 break 'turn;
             }
             if cancel.is_cancelled() {
+                store_unrun(app, &conversation.id, &calls[index + 1..])?;
                 summary.cancelled = true;
                 break 'turn;
             }
@@ -597,6 +628,22 @@ pub async fn run_turn(
     })
     .await;
     Ok(summary)
+}
+
+/// Every tool call the model made gets a stored result, including the ones a stopped turn never
+/// reached; otherwise the next prompt would contain calls with no answers.
+fn store_unrun(app: &Saraswati, conversation_id: &str, calls: &[ToolCall]) -> Result<()> {
+    for call in calls {
+        app.store.append_message(StoredMessage {
+            conversation_id: conversation_id.to_string(),
+            role: "tool".into(),
+            content: "Not run: the turn ended before this call.".into(),
+            tool_call_id: Some(call.id.clone()),
+            tool_name: Some(call.name.clone()),
+            ..Default::default()
+        })?;
+    }
+    Ok(())
 }
 
 enum CallOutcome {
@@ -724,7 +771,12 @@ async fn handle_call(
             )));
         }
         Tier::Auto => "policy",
-        Tier::Ask if context.guard.is_always_allowed(&call.name) => "always-allow",
+        Tier::Ask
+            if tool.always_allow_eligible()
+                && context.guard.is_always_allowed(&tool.approval_key(&arguments)) =>
+        {
+            "always-allow"
+        }
         Tier::Ask => match approval {
             ApprovalMode::AllowAll => "cli-flag",
             ApprovalMode::DenyAll => {
@@ -770,9 +822,11 @@ async fn handle_call(
         app.approvals.forget(&call.id);
         match answer {
             Some(Ok(Ok(decision))) if decision.allow => {
-                if decision.always {
+                // "Always" covers this tool (or this tool and action id), and only for tools where
+                // approving in advance makes sense.
+                if decision.always && tool.always_allow_eligible() {
                     let mut updated = app.settings.policy()?;
-                    updated.always_allow.insert(call.name.clone());
+                    updated.always_allow.insert(tool.approval_key(&arguments));
                     app.settings.set_policy(&updated)?;
                 }
             }
@@ -983,6 +1037,7 @@ mod tests {
                 write_roots: vec![root.join("work")],
                 always_allow: Default::default(),
                 approval_timeout_secs: 1,
+                allowed_programs: crate::permissions::default_programs(),
             })
             .unwrap();
         let conversation =
@@ -1017,6 +1072,7 @@ mod tests {
             max_steps: Some(4),
             num_ctx: None,
             temperature: None,
+            truncate_from: None,
         };
         let collector = tokio::spawn(async move {
             let mut events = Vec::new();
@@ -1132,18 +1188,31 @@ mod tests {
     async fn a_person_can_approve_through_the_broker() {
         let rig = rig();
         let write = call("write_file", json!({"path": "approved.txt", "content": "yes"}));
-        let id = write.id.clone();
+        let runtime_id = write.id.clone();
         let script = Scripted::new(vec![("", vec![write]), ("Done.", vec![])]);
-        let (turn, _) = tokio::join!(run_scripted(&rig, script, "write it", ApprovalMode::Ask), async {
-            // Answer as soon as the request is pending.
-            for _ in 0..200 {
-                if rig.app.approvals.resolve(&id, crate::app::ApprovalDecision { allow: true, always: false })
-                {
-                    return;
+        let (turn, answered) =
+            tokio::join!(run_scripted(&rig, script, "write it", ApprovalMode::Ask), async {
+                // Answer as soon as a request is pending, under the id the event carries.
+                for _ in 0..200 {
+                    if let Some(id) = rig.app.approvals.pending_ids().first().cloned() {
+                        rig.app
+                            .approvals
+                            .resolve(&id, crate::app::ApprovalDecision { allow: true, always: true });
+                        return id;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        });
+                String::new()
+            });
+        // The id is the runtime's id made unique, so two conversations can never share a slot.
+        assert!(answered.starts_with(&runtime_id) && answered.len() > runtime_id.len(), "{answered}");
+        assert!(
+            turn.1
+                .iter()
+                .any(|e| matches!(e, AgentEvent::ToolRequest { call_id, .. } if *call_id == answered))
+        );
+        // "Always" is ignored for write_file: each write is asked about.
+        assert!(rig.app.settings.policy().unwrap().always_allow.is_empty());
         assert_eq!(decisions(&turn.1), ["ran"]);
         assert_eq!(std::fs::read_to_string(rig.root.join("work/approved.txt")).unwrap(), "yes");
         let audit = rig.app.store.list_audit(10, None).unwrap();

@@ -620,7 +620,11 @@ async function runTurn(id: string, request: TurnRequest): Promise<void> {
       `/conversations/${id}/turn`,
       body,
       (event) => {
-        if (event.type === 'start') sawStart = true;
+        if (event.type === 'start') {
+          sawStart = true;
+          // The server has named the conversation by now: show the title while the reply streams.
+          void refreshTitle(id);
+        }
         if (event.type === 'thinking') {
           pendingThinking += event.text;
           schedule();
@@ -680,6 +684,15 @@ async function runTurn(id: string, request: TurnRequest): Promise<void> {
       }
     }
     void refreshList();
+  }
+}
+
+async function refreshTitle(id: string): Promise<void> {
+  try {
+    const detail = await api<ConversationDetail>(`/conversations/${id}`);
+    applyConversation(detail.conversation);
+  } catch {
+    // The title simply appears when the turn ends instead.
   }
 }
 

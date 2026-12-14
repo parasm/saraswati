@@ -164,8 +164,20 @@ fn refreshed() -> System {
 
 /// The PID Saraswati started for `name`, if that process is still alive and still the right program.
 pub fn managed_pid(name: &str, program: &str) -> Option<u32> {
-    let pid: u32 = std::fs::read_to_string(pid_file(name)).ok()?.trim().parse().ok()?;
-    if process_matches(&refreshed(), pid, program) { Some(pid) } else { None }
+    let text = std::fs::read_to_string(pid_file(name)).ok()?;
+    let mut parts = text.split_whitespace();
+    let pid: u32 = parts.next()?.parse().ok()?;
+    let recorded_start: Option<u64> = parts.next().and_then(|t| t.parse().ok());
+    let system = refreshed();
+    if !process_matches(&system, pid, program) {
+        return None;
+    }
+    // Windows reuses process ids. The start time recorded at launch must match, or this is some
+    // other process that happens to have the same id and the same program name.
+    match (recorded_start, system.process(Pid::from_u32(pid)).map(|p| p.start_time())) {
+        (Some(recorded), Some(actual)) if recorded.abs_diff(actual) > 2 => None,
+        _ => Some(pid),
+    }
 }
 
 pub fn status(name: &str, program: &str, binary: Option<PathBuf>) -> RuntimeStatus {
@@ -200,7 +212,12 @@ fn spawn_detached(name: &str, program: &Path, args: &[String], env: &[(String, S
     if let Some(parent) = pid_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;
     }
-    std::fs::write(&pid_path, pid.to_string()).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    let started = refreshed().process(Pid::from_u32(pid)).map(|p| p.start_time());
+    let record = match started {
+        Some(start) => format!("{pid} {start}"),
+        None => pid.to_string(),
+    };
+    std::fs::write(&pid_path, record).map_err(|e| RuntimeError::Other(e.to_string()))?;
     // The child is deliberately not waited on: it outlives this process.
     drop(child);
     Ok(pid)

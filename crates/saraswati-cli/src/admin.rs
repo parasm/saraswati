@@ -93,6 +93,19 @@ pub enum ConfigCommand {
     ApprovalTimeout { seconds: u64 },
     /// Steps allowed per turn.
     MaxSteps { steps: u32 },
+    /// The programs `run_command` may start. Tools never get a shell; they start one of these.
+    Programs {
+        /// Add a program by name (repeatable). Adding an interpreter such as python lets a
+        /// script do anything you can do.
+        #[arg(long)]
+        add: Vec<String>,
+        /// Remove a program (repeatable).
+        #[arg(long)]
+        remove: Vec<String>,
+        /// Go back to the default list.
+        #[arg(long)]
+        reset: bool,
+    },
 }
 
 pub async fn models(app: Arc<Saraswati>, command: ModelsCommand) -> Result<i32> {
@@ -382,10 +395,16 @@ pub fn config(app: &Saraswati, command: ConfigCommand) -> Result<i32> {
             if remove {
                 policy.always_allow.remove(&tool);
             } else {
-                if app.tools().get(&tool).is_none() {
-                    eprintln!(
-                        "note: no tool named `{tool}` is registered right now; the mark is saved anyway"
-                    );
+                // Either a tool name or `tool:action id` (one Sauron action).
+                let base = tool.split_once(':').map(|(name, _)| name).unwrap_or(&tool);
+                match app.tools().get(base).or_else(|| app.tools().get(&tool)) {
+                    Some(found) if !found.always_allow_eligible() => {
+                        bail!("`{base}` cannot be marked always allow: each of its calls is asked about");
+                    }
+                    Some(_) => {}
+                    None => eprintln!(
+                        "note: no tool named `{base}` is registered right now (MCP tools appear once their server is connected); the mark is saved anyway"
+                    ),
                 }
                 policy.always_allow.insert(tool);
             }
@@ -403,6 +422,28 @@ pub fn config(app: &Saraswati, command: ConfigCommand) -> Result<i32> {
         ConfigCommand::MaxSteps { steps } => {
             app.settings.set_max_steps(steps)?;
             println!("steps per turn: {}", app.settings.max_steps()?);
+            Ok(0)
+        }
+        ConfigCommand::Programs { add, remove, reset } => {
+            let mut policy = app.settings.policy()?;
+            if reset {
+                policy.allowed_programs = saraswati_core::permissions::default_programs();
+            }
+            for name in &add {
+                let normalized =
+                    saraswati_core::direct::listable_program(name).map_err(anyhow::Error::msg)?;
+                policy.allowed_programs.insert(normalized);
+            }
+            for name in &remove {
+                policy.allowed_programs.remove(&name.to_lowercase());
+            }
+            if reset || !add.is_empty() || !remove.is_empty() {
+                app.settings.set_policy(&policy)?;
+            }
+            println!(
+                "programs tools may start: {}",
+                policy.allowed_programs.iter().cloned().collect::<Vec<_>>().join(", ")
+            );
             Ok(0)
         }
     }

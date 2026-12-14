@@ -54,6 +54,29 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await page.getByTestId('thread').evaluate((el) => el.scrollBy(0, -90));
   await shot('chat');
 
+  // --- menus and the shortcut list -------------------------------------------------------------
+  await page.getByTestId('model-picker').click();
+  await expect(page.getByTestId('model-menu')).toBeVisible();
+  await shot('chat-model-picker');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('tools-picker').click();
+  await expect(page.getByTestId('toolset-files')).toBeVisible();
+  await shot('chat-tools-picker');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('preset-picker').click();
+  await expect(page.getByTestId('preset-option').first()).toBeVisible();
+  await shot('chat-preset-picker');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+/');
+  await expect(page.getByTestId('shortcut-help')).toBeVisible();
+  await shot('shortcuts');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('tool-card').first().locator('.toolcard-head').click();
+  await page.getByTestId('thinking').first().locator('.thinking-head').click();
+  await shot('chat-tool-open');
+  await page.getByTestId('tool-card').first().locator('.toolcard-head').click();
+  await page.getByTestId('thinking').first().locator('.thinking-head').click();
+
   // --- chat at 200% ---------------------------------------------------------------------------
   await page.getByTestId('nav-settings').click();
   await page.getByTestId('scale-200').click();
@@ -86,6 +109,12 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await expect(page.getByTestId('installed-model').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('recommended-model').first()).toBeVisible();
   await shot('models');
+  await page.getByTestId('recommended-model').last().scrollIntoViewIfNeeded();
+  await shot('models-recommended');
+  await page.getByTestId('import-form').scrollIntoViewIfNeeded();
+  await page.getByTestId('edit-defaults').first().click();
+  await page.getByTestId('defaults-editor').scrollIntoViewIfNeeded();
+  await shot('models-defaults');
 
   await page.getByTestId('nav-machine').click();
   await expect(page.getByTestId('machine-summary')).toContainText('memory', { timeout: 30_000 });
@@ -104,10 +133,19 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await expect(page.getByTestId('storage-paths')).toBeVisible();
   await expect(page.getByTestId('provider-status').first()).not.toContainText('Checking', { timeout: 30_000 });
   await shot('settings');
+  await page.getByTestId('storage-paths').scrollIntoViewIfNeeded();
+  await shot('settings-lower');
+  await page.getByTestId('scale-slider').scrollIntoViewIfNeeded();
 
   // --- light theme, and a laptop-sized window -------------------------------------------------
   await page.getByTestId('theme-light').click();
   await shot('settings-light');
+  await page.getByTestId('nav-models').click();
+  await expect(page.getByTestId('installed-model').first()).toBeVisible({ timeout: 30_000 });
+  await shot('models-light');
+  await page.getByTestId('nav-machine').click();
+  await expect(page.getByTestId('machine-summary')).toContainText('memory', { timeout: 30_000 });
+  await shot('machine-light');
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByTestId('nav-chat').click();
   await expect(page.getByTestId('assistant-message').first()).toBeVisible();
