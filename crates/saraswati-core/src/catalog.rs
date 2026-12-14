@@ -53,6 +53,10 @@ pub struct CatalogEntry {
     /// this is what to expect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caveat: Option<String>,
+    /// Shown beside the model's name everywhere, for a model whose weights were changed by
+    /// someone other than its publisher: `abliterated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,7 +195,129 @@ fn entry(
         n_cpu_moe: None,
         extra_args: Vec::new(),
         caveat: None,
+        label: None,
     }
+}
+
+/// What every abliterated build says about itself.
+const ABLITERATED: &str = "Abliterated: its refusals were removed by a third party, not by the model's publisher. What it may do on this computer is still decided by the permission rules, not by the model.";
+
+/// The label of a catalog model, for showing beside its name wherever it is listed. Models
+/// pulled through Ollama have no stored label of their own, so this is where theirs comes from.
+pub fn label_for(name: &str) -> Option<String> {
+    recommended().into_iter().find(|e| e.name == name).and_then(|e| e.label)
+}
+
+/// An abliterated build from the Ollama library: it is pulled, loaded and asked exactly like
+/// the build it stands in for, pictures included.
+fn abliterated_ollama(
+    tag: &str,
+    title: &str,
+    role: &str,
+    quant: &str,
+    file_gb: f64,
+    kv: f64,
+    ctx: u32,
+) -> CatalogEntry {
+    let mut e = entry(tag, title, "ollama", role, quant, file_gb, kv, ctx, true, false, "");
+    e.notes = format!("{ABLITERATED} Made by huihui.ai.");
+    e.label = Some("abliterated".into());
+    e
+}
+
+/// An abliterated build that is a GGUF file from Hugging Face, run by llama-server.
+#[allow(clippy::too_many_arguments)]
+fn abliterated_file(
+    name: &str,
+    title: &str,
+    role: &str,
+    quant: &str,
+    file_gb: f64,
+    kv: f64,
+    by: &str,
+    repo: &str,
+    file: &str,
+) -> CatalogEntry {
+    let mut e = entry(name, title, "llamacpp", role, quant, file_gb, kv, 32_768, false, true, "");
+    e.notes = format!("{ABLITERATED} Made by {by}.");
+    e.hf_repo = Some(repo.into());
+    e.hf_file = Some(file.into());
+    e.label = Some("abliterated".into());
+    e
+}
+
+/// The abliterated builds, in the order of the models they stand in for (DECISIONS D-029).
+fn abliterated_builds() -> Vec<CatalogEntry> {
+    let mut qwen36 = abliterated_file(
+        "qwen3.6-35b-a3b-abliterated",
+        "Qwen3.6 35B-A3B (abliterated)",
+        "strong-moe",
+        "Q4_K_M",
+        21.17,
+        0.67,
+        "huihui.ai, quantized by mradermacher",
+        "mradermacher/Huihui-Qwen3.6-35B-A3B-abliterated-GGUF",
+        "Huihui-Qwen3.6-35B-A3B-abliterated.Q4_K_M.gguf",
+    );
+    qwen36.n_cpu_moe = Some(24);
+    // Qwen4: the same two-part layout, flags and warning as the publisher's build. Its lookup
+    // table and vision file are byte for byte the publisher's own; only the model differs.
+    let mut qwen4 = abliterated_file(
+        "qwen4-35b-a3b-abliterated",
+        "Qwen4 35B-A3B (abliterated)",
+        "strongest",
+        "UD-Q4_K_XL",
+        24.72,
+        0.64,
+        "huihui.ai",
+        "huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF",
+        "unsloth/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    );
+    qwen4.vision = true;
+    qwen4.hf_extra_files = vec!["unsloth/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf".into()];
+    qwen4.hf_mmproj = Some("unsloth/mmproj-BF16.gguf".into());
+    qwen4.download_gb = Some(37.14);
+    qwen4.n_cpu_moe = Some(QWEN4_N_CPU_MOE);
+    qwen4.extra_args = QWEN4_ARGS.iter().map(|a| a.to_string()).collect();
+    qwen4.caveat = Some(QWEN4_CAVEAT.into());
+    // Measured here on 2026-12-14, three runs: 6 of 10 tool cases, where the publisher's 4B
+    // passes 9 (two calls come out malformed, and it reaches for a tool when none is needed).
+    let mut small = abliterated_ollama(
+        "huihui_ai/qwen3.5-abliterated:4B",
+        "Qwen3.5 4B (abliterated)",
+        "plain chat",
+        "Q4_K_M",
+        3.3,
+        1.07,
+        32_768,
+    );
+    small.caveat = Some(
+        "Worse at using tools than the publisher's Qwen3.5 4B on this PC: it passed 6 of 10 tool cases, the publisher's build 9. Fine for plain chat; for tools use the publisher's 4B or the abliterated Gemma 4."
+            .into(),
+    );
+    vec![
+        abliterated_ollama(
+            "huihui_ai/gemma-4-abliterated:12b-qat",
+            "Gemma 4 12B QAT (abliterated)",
+            "daily",
+            "QAT 4-bit",
+            7.6,
+            0.88,
+            32_768,
+        ),
+        abliterated_ollama(
+            "huihui_ai/qwen3.5-abliterated:9b",
+            "Qwen3.5 9B (abliterated)",
+            "alternative",
+            "Q4_K_M",
+            6.6,
+            1.07,
+            65_536,
+        ),
+        small,
+        qwen36,
+        qwen4,
+    ]
 }
 
 /// The catalog entry a Hugging Face file belongs to, if it is one of ours. Downloading that
@@ -309,6 +435,7 @@ pub fn recommended() -> Vec<CatalogEntry> {
     strongest.extra_args = QWEN4_ARGS.iter().map(|a| a.to_string()).collect();
     strongest.caveat = Some(QWEN4_CAVEAT.into());
     list.push(strongest);
+    list.extend(abliterated_builds());
     list.extend([
         entry("granite4.1:3b", "Granite 4.1 3B", "ollama", "alternative", "Q4_K_M", 2.1, 2.68, 32_768, false, false,
             "Text-only small model from IBM; an alternative for quick tool tasks."),
@@ -385,6 +512,60 @@ mod tests {
         // Entries without a caveat do not serialize one (the page shows a warning only when there is one).
         let plain = serde_json::to_value(&recommended()[0]).unwrap();
         assert!(plain.get("caveat").is_none() && plain.get("extra_args").is_none());
+    }
+
+    #[test]
+    fn abliterated_builds_say_what_they_are_and_who_made_them() {
+        let builds: Vec<CatalogEntry> =
+            recommended().into_iter().filter(|e| e.label.as_deref() == Some("abliterated")).collect();
+        assert_eq!(builds.len(), 5);
+        for build in &builds {
+            assert!(
+                build.name.contains("abliterated") && build.title.ends_with("(abliterated)"),
+                "{}",
+                build.name
+            );
+            assert!(
+                build.notes.contains("removed by a third party") && build.notes.contains("Made by"),
+                "{}",
+                build.notes
+            );
+            assert!(
+                build.notes.contains("permission rules"),
+                "the safety boundary is named: {}",
+                build.notes
+            );
+            assert_eq!(label_for(&build.name).as_deref(), Some("abliterated"));
+            match build.provider.as_str() {
+                // Pulled by its tag in the Ollama library.
+                "ollama" => {
+                    assert!(build.name.starts_with("huihui_ai/") && build.hf_repo.is_none(), "{}", build.name)
+                }
+                // A file from Hugging Face, registered under a plain name.
+                "llamacpp" => {
+                    assert!(crate::app::valid_model_name(&build.name), "{}", build.name);
+                    assert!(
+                        crate::hf::valid_repo(build.hf_repo.as_deref().unwrap())
+                            && crate::hf::valid_file(build.hf_file.as_deref().unwrap()),
+                        "{}",
+                        build.name
+                    );
+                }
+                other => panic!("unexpected provider {other}"),
+            }
+        }
+        // Nothing else carries the label, so a publisher's own build is never mistaken for one of these.
+        assert_eq!(recommended().iter().filter(|e| e.label.is_some()).count(), builds.len());
+        assert_eq!(label_for("gemma4:12b-it-qat"), None);
+        // The one that measured worse says so.
+        let small = builds.iter().find(|b| b.name == "huihui_ai/qwen3.5-abliterated:4B").unwrap();
+        assert!(small.caveat.as_deref().unwrap().contains("6 of 10"));
+        let big = builds.iter().find(|b| b.name == "qwen4-35b-a3b-abliterated").unwrap();
+        assert!(
+            big.caveat.is_some()
+                && big.hf_extra_files.len() == 1
+                && big.extra_args.contains(&"--lazy-mode".to_string())
+        );
     }
 
     #[test]

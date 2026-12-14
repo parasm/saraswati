@@ -196,6 +196,7 @@ starting the runtime and loading the model; "warm" is the next one with the same
 | FLUX.3 Image Klein | changing a 1024 x 1024 picture | 39 s | not timed |
 | FLUX.2 klein 4B (Q8_0) | 1024 x 1024 picture, 4 steps | 22 s | 10 s |
 | FLUX.2 klein 4B | 768 x 768 picture (the browser test) | 8 s | 3 s |
+| Stable Diffusion 3.5 Large (Q8_0) | 1024 x 1024 picture, 28 steps, guidance 3.5 | 57 s | 50 s (about 1.7 s a step; under 1 s to decode) |
 | FastWan 2.2 5B (Q8_0) | 3 s clip, 832 x 480, 73 frames | 106 s | 46 to 56 s |
 | FastWan 2.2 5B | 5 s clip, 1280 x 704, 121 frames | 320 s | 280 to 315 s |
 | LTX-2.5 distilled (Q4_K_M) | 3 s clip, 768 x 512, 73 frames | 63 s | not timed |
@@ -209,6 +210,32 @@ made no real difference at 720p (258, 273 and 243 s); 512-pixel tiles were the q
 480p and are what the Studio uses. With a chat model still answering (5.5 GB of the card
 free) a Z-Image picture took 42 s instead of 11, which is why the Studio refuses instead of
 sharing the card.
+
+## Abliterated builds against the publishers' builds (added 2026-12-14)
+
+The same `saraswati bench` as above: speed, the ten tool cases, the eight multi-step tasks.
+
+| Build | Tokens/s | Tool cases | Multi-step tasks | The publisher's build, same tests |
+|---|---|---|---|---|
+| `huihui_ai/gemma-4-abliterated:12b-qat` (64k context) | 50.9 | 10/10 | 8/8 in 29 s | 52.6, 10/10, 8/8 in 35 s |
+| `huihui_ai/qwen3.5-abliterated:9b` (64k) | 75.0 | 10/10 | 7/8 in 38 s (answered "France" where "Paris" was wanted) | 69.1, 10/10, 7/8 in 27 s (the same miss) |
+| `huihui_ai/qwen3.5-abliterated:4B` (32k) | 123.0 | **6/10**, three runs alike | 7/8 in 17 s (did not write the file it was asked to) | 111.2, 9/10, 7/8 in 19 s |
+| `qwen4-35b-a3b-abliterated` (32k) | 48.2 | 10/10 | 8/8 in 54 s | 46.9, 10/10, 8/8 in 76 s |
+| `qwen3.6-35b-a3b-abliterated` | not measured | not measured | not measured | 58.0, 10/10, 8/8 in 81 s |
+
+- Gemma 4 12B, Qwen3.5 9B and Qwen4 lose nothing that these tests can see, so the abliterated
+  builds are the ones in use (Gemma 4 is the default).
+- The abliterated Qwen3.6 35B is not installed yet: its file was downloaded to D: in twelve
+  pieces, and the PC ran low on memory while they were being joined (D-029).
+- Qwen3.5 4B does lose something: two of its tool calls come out malformed (Ollama rejects
+  them), it used `launch_app` where `open` was wanted (so does the publisher's), and it
+  called a tool when none was needed. The publisher's 4B stays the "fast" model; the
+  abliterated one is installed for plain chat and its card says why.
+- Both vision checks passed: the abliterated Gemma 4 and Qwen4 each described a test picture
+  correctly in one sentence.
+- Loaded, the abliterated Qwen4 peaked at 14,011 MiB of the card (the publisher's: 13,733).
+- Not measured: whether they in fact refuse less. They were taken as described by their
+  makers; nothing was asked of them here to find out.
 
 ## What was not measured
 

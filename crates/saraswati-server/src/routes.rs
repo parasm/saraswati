@@ -416,7 +416,11 @@ async fn models(State(state): State<AppState>) -> ApiResult<Json<Value>> {
                 catalog::fit_unknown(size.unwrap_or(0), ctx, budget.vram_budget_gb, budget.ram_available_gb)
             }
         };
-        let capabilities = json!({ "list": ["completion", "tools"], "thinking_optional": true });
+        // A model registered with a vision file reads pictures (llama-server is started with it).
+        let sees = saved.notes.as_ref().is_some_and(|n| n["llama_server"]["mmproj"].is_string());
+        let list: Vec<&str> =
+            if sees { vec!["completion", "tools", "vision"] } else { vec!["completion", "tools"] };
+        let capabilities = json!({ "list": list, "thinking_optional": true });
         names.push(saved.name.clone());
         installed.push(model_row(
             &saved.name,
@@ -479,7 +483,7 @@ fn model_row(
         "num_ctx": saved.and_then(|s| s.num_ctx),
         "think": saved.and_then(|s| s.think),
         "role": saved.and_then(|s| s.role.clone()),
-        "label": saved.and_then(|s| s.label.clone()),
+        "label": saved.and_then(|s| s.label.clone()).or_else(|| entry.and_then(|e| e.label.clone())),
         "origin": saved.and_then(|s| s.origin.clone()),
         // For a model the Lab made: its base, the base's licence, how it was made, and the
         // numbers reported for it (loss and habit rates, or Heretic's scores against the baseline).
@@ -1469,6 +1473,7 @@ async fn hf_pull(State(state): State<AppState>, Json(body): Json<HfPullBody>) ->
                     // The projector, when there is one, was fetched last.
                     mmproj: projector.as_ref().and_then(|_| paths.last().cloned()),
                     extra_args: known.as_ref().map(|e| e.extra_args.clone()).unwrap_or_default(),
+                    label: known.as_ref().and_then(|e| e.label.clone()),
                     ..Default::default()
                 };
                 match app.register_gguf(registration).await {

@@ -77,6 +77,13 @@ To update a runtime (Ollama, llama.cpp), unpack the new release over `tools\olla
   `saraswati hf pull unsloth/Qwen4-35B-A3B-GGUF UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`,
   which also fetches the second part and the vision file and registers the model with the
   flags it needs. It is already downloaded on this PC.
+- **Abliterated builds** (refusals removed by a third party, not by the publisher) are in the
+  same list, labelled "abliterated". Installed: Gemma 4 12B (the default), Qwen3.5 9B, Qwen3.5 4B
+  and Qwen4 35B-A3B; the publishers' builds are kept beside them. Measured against the
+  originals in `docs/BENCHMARKS.md`: three are as good, the 4B is worse at using tools and its
+  card says so. To go back: `saraswati models default gemma4:12b-it-qat`. What a model may do
+  on this PC is decided by the rules in "What tools may do", never by the model, and that is
+  the same for these builds.
 - Measure it: `saraswati bench <name>` (or "Benchmark now"). Make it the default:
   `saraswati models default <name>`.
 
@@ -187,6 +194,7 @@ like llama.cpp (no Python), which Saraswati starts when it is first needed.
 | Z-Image Turbo (`z-image-turbo`) | pictures | Apache-2.0 | 9.4 GB | about 11 s a picture |
 | FLUX.3 Image Klein (`flux3-klein`) | pictures, and changes a picture you give it | FLUX Kommunity License (not open: non-commercial) | 9.0 GB | about 20 s a picture |
 | FLUX.2 klein 4B (`flux2-klein-4b`) | pictures, and changes a picture you give it | Apache-2.0 | 7.1 GB | about 10 s a picture |
+| Stable Diffusion 3.5 Large (`sd35-large`) | pictures | Stability AI Community License (not open: free below 1 million dollars of yearly revenue) | 15.9 GB | about 50 s a picture (28 steps) |
 | FastWan 2.2 5B (`fastwan22-5b`) | clips up to 5 s, from text or starting from a picture | Apache-2.0 | 12.9 GB | about 50 s for 3 s at 480p; about 5 min for 5 s at 720p |
 | LTX-2.5 distilled (`ltx25-distilled`) | clips up to 5 s, from text or starting from a picture | LTX-2 Community License (not open: free below 10 million dollars of yearly revenue) | 24.1 GB | about 1 min for 5 s at 768 x 512; about 3 min at 720p. Large for this PC: holds about 17 GB of RAM while it works |
 
@@ -198,10 +206,17 @@ like llama.cpp (no Python), which Saraswati starts when it is first needed.
   `saraswati studio video "..." --seconds 3 -o clip.webm`,
   `saraswati studio image "make it night" -m flux2-klein-4b --image lotus.png` (changes a
   picture), `saraswati studio status | list | cancel`.
-- **Models:** all five are downloaded. `saraswati studio rm-model <id>` (or Remove on the Studio
+- **Models:** all six are downloaded. `saraswati studio rm-model <id>` (or Remove on the Studio
   screen) deletes one; `saraswati studio pull <id>` (or Download) fetches it again, resumable and
   checked against the published SHA-256. LTX-2.5 is the exception in size: fetching it again
   downloads 41 GB and then spends a few minutes making its text encoder smaller.
+- **Which Stable Diffusion.** Stability AI has released no picture model newer than Stable
+  Diffusion 3.5 (October 2024), and 3.5 Large is its best. It is slower than the others here
+  (28 steps, where the distilled models need 4 to 16) and keeps guidance on, so "what to leave
+  out" has a strong effect.
+- **No content filter is added.** Saraswati, stable-diffusion.cpp and ComfyUI do not check
+  prompts or results. What a model will draw is decided by what it was trained on. That is
+  different from a chat model's refusals, so there is no "abliterated" build of a picture model.
 - **One thing on the GPU at a time.** Making a picture or clip unloads the chat model first,
   and chat is refused with the reason until it is finished; the first message afterwards loads
   the chat model again. If a chat reply is still being written, the Studio says so and you
@@ -242,6 +257,38 @@ does not list. It is the project's own Windows build, unpacked in `tools\ComfyUI
 - **Update it:** unpack a newer `ComfyUI_windows_portable_nvidia.7z` over `tools\ComfyUI`. What
   you made, your workflows and your models are not in that folder, so they stay. The extension
   `custom_nodes\ComfyUI-GGUF` has to be copied back in (`docs/DECISIONS.md` D-028).
+
+## Move large models to another drive
+
+Model files live in `%USERPROFILE%\.saraswati\models` on C:. To free space there, a file can
+live on another drive with a link left in its place, so nothing else has to change:
+
+```powershell
+# elevated PowerShell (creating file links needs it)
+powershell -ExecutionPolicy Bypass -File scripts\move-model-files.ps1 -Files 'gguf\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf'
+# and back again
+powershell -ExecutionPolicy Bypass -File scripts\move-model-files.ps1 -Back -Files 'gguf\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf'
+```
+
+Each file is copied, the copy is checked against the original (SHA-256), and only then is the
+original replaced by the link. A file that a program has open is left where it is.
+
+There is no harm in keeping a model on D:, only a slower start: D: reads at about 1,190 MB/s
+and C: at about 4,580 MB/s (measured with `winsat`), so a 22 GB model takes about 19 s to
+load instead of about 5 s. Once loaded it runs at the same speed. The exception is Qwen4,
+which reads its lookup table from the disk while it writes, so it stays on C:.
+
+On D: now (`D:\Saraswati\models`): LTX-2.5's three files and Qwen3.6 35B, 46 GB together. Removing a moved Studio model in the app deletes the file on D: as well as the link.
+Removing a chat model that came from a file only takes it off the list: its file stays where
+it is, on either drive, until you delete it.
+
+## How it works (the tab)
+
+The "How it works" tab explains the whole setup in plain words, with diagrams: the four
+layers (page, server, model programs, hardware), what happens to a message from Enter to
+answer, how a model writes one token at a time, what the graphics card, the memory and the disk
+each hold (with live bars for this PC and three measured cases), how a picture is made out of
+noise, how the parts take turns on the GPU, what tools may do, and a parts list.
 
 ## Where data lives
 

@@ -61,6 +61,15 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
   ComfyUI-GGUF extension. Loopback only, never proxied, `--offline` by default. Its data is in
   `~/.saraswati/comfyui`, its own models in `~/.saraswati/models/comfyui`. Never click "Open" from
   a test: it opens a browser on the real desktop.
+- The default chat models are the abliterated builds (D-029): `huihui_ai/gemma-4-abliterated:12b-qat`
+  is the default. The publishers' builds stay installed. Don't remove either without being asked.
+- Large, seldom used model files live on `D:\Saraswati\models` behind file links
+  (`scripts/move-model-files.ps1`, needs elevation). Keep Qwen4 on C:: it reads from disk while it writes.
+- Some Hugging Face files download slowly over one connection. Don't pre-size a file and write
+  into the middle of it on NTFS (Windows zero-fills up to the offset): download pieces as
+  separate files and join them, then check the SHA-256.
+- "How it works" (`web/src/guide`) states measured figures: when a default model or a
+  measurement changes, change the page too.
 - Lab (`saraswati lab ...`, `lab/`, `jobs.rs`, `lab.rs`): a job runs under a detached
   `saraswati lab supervise` process, which keeps `target\release\saraswati.exe` locked until it
   ends. Don't rebuild during a job. Python lives only in `lab/*/.venv` (uv, pinned and locked);

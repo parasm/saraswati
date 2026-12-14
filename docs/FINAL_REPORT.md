@@ -351,3 +351,33 @@ Check 18's wording predates today: the firewall rule it mentions has since been 
 **Plainly, what is not done or not seen.** ComfyUI on the real screen (it was driven by a
 headless browser and through its API). Using it from the phone. Files for other models in
 ComfyUI. Disk: ComfyUI is 4.6 GB plus a 6.2 GB model; C: has 40% free.
+
+## 9. Added after this report: D:, Stable Diffusion 3.5, abliterated builds, "How it works" (2026-12-14)
+
+- **On D: now** (behind file links, so nothing else changed): LTX-2.5's three files and Qwen3.6
+  35B, 46 GB. Each copy was compared with its original by SHA-256 before the original went.
+  `scripts/move-model-files.ps1` does it again, or back. C: 38% free, D: 86% free.
+- **Stable Diffusion 3.5 Large** is in the Studio: the newest Stable Diffusion there is, and
+  the best of its family. About 50 s a picture here, the slowest picture model; 15.9 GB.
+- **Abliterated chat builds** are installed beside the publishers' and labelled:
+
+  | Model | Abliterated build against the original | In use as |
+  |---|---|---|
+  | Gemma 4 12B | 50.9 against 52.6 tokens/s; tool cases 10/10 both; tasks 8/8 both; reads pictures | **the default** |
+  | Qwen3.5 9B | 75.0 against 69.1; 10/10 both; 7/8 both | the alternative |
+  | Qwen3.5 4B | 123.0 against 111.2; tool cases **6/10 against 9/10** | plain chat only; the original stays the fast model |
+  | Qwen4 35B-A3B | 48.2 against 46.9; 10/10 both; 8/8 both; reads pictures | the strong model |
+  | Qwen3.6 35B-A3B | downloaded to D:, not yet joined, verified or measured | not installed yet |
+  | Bonsai 2 27B | no abliterated build found | as published |
+
+- **Picture models:** there is no refusal in them to remove, and Saraswati adds no filter.
+  What they draw is what their training allows (D-029 has what each model card says).
+- **"How it works"** is a tab in the app: nine short sections with diagrams and live memory bars.
+
+**Open, and waiting for you.** The PC ran critically low on memory while the acceptance run's
+Studio check, a chat model, the last download and your own programs were all in memory, and
+Claude Code stopped the two background jobs:
+
+1. `scripts/accept.sh all`: checks 1 to 19 passed on this build; 20 (studio) and 21 (comfyui)
+   were not reached. To finish: `scripts/accept.sh studio comfyui`, with nothing else heavy running.
+2. The abliterated Qwen3.6 35B: join the pieces on D:, compare the SHA-256, register, benchmark.

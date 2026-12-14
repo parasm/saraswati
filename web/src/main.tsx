@@ -10,6 +10,7 @@ import './styles/chat.css';
 import './styles/screens.css';
 import './styles/lab.css';
 import './styles/studio.css';
+import './styles/guide.css';
 import './styles/phone.css';
 
 // Before the first paint: pick up the token from the address, and apply the remembered look so

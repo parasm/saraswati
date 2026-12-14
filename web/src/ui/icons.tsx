@@ -83,6 +83,10 @@ export const IconImage = make(
     <path d="m4 14.500 4-3.500 3 2.500 2.500-2 3.500 3" />
   </>,
 );
+/** An open book: how it works. */
+export const IconGuide = make(
+  <path d="M10 5.500C8.500 4.300 6.300 3.800 3.500 4v11c2.800-.2 5 .3 6.500 1.500 1.500-1.200 3.700-1.700 6.500-1.500V4c-2.800-.2-5 .3-6.500 1.500Zm0 0v11" />,
+);
 /** A framed picture with a spark: the Studio. */
 export const IconStudio = make(
   <>

@@ -162,8 +162,8 @@ export function findModel(models: ModelsResponse | null, name: string | null | u
 
 // --- routing ------------------------------------------------------------------------------------
 
-export type Screen = 'chat' | 'models' | 'machine' | 'tools' | 'settings' | 'studio' | 'lab';
-export const SCREENS: Screen[] = ['chat', 'models', 'machine', 'tools', 'settings', 'studio', 'lab'];
+export type Screen = 'chat' | 'models' | 'machine' | 'tools' | 'settings' | 'studio' | 'lab' | 'guide';
+export const SCREENS: Screen[] = ['chat', 'models', 'machine', 'tools', 'settings', 'studio', 'lab', 'guide'];
 
 export interface Route {
   screen: Screen;

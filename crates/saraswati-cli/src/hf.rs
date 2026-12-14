@@ -235,6 +235,7 @@ pub async fn run(app: Arc<Saraswati>, command: HfCommand) -> Result<i32> {
                     n_cpu_moe: n_cpu_moe.or(known.as_ref().and_then(|e| e.n_cpu_moe)),
                     mmproj: projector,
                     extra_args: known.as_ref().map(|e| e.extra_args.clone()).unwrap_or_default(),
+                    label: known.as_ref().and_then(|e| e.label.clone()),
                     ..Default::default()
                 })
                 .await?;

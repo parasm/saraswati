@@ -40,7 +40,7 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 | `bridges/sauron` | MCP server (stdio) that turns Sauron's `sauron://` deeplinks into tools. |
 | `crates/saraswati-mcp-test` | Tiny MCP server for the acceptance check. |
 | `lab/` | Python via uv, one pinned environment per tool: `finetune/` (Unsloth) and `heretic/`. Scripts only; no logic the Rust side depends on beyond their result files. |
-| `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push), `admin-lan.ps1` (the one elevated step: a firewall rule for phone access). |
+| `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push), `admin-lan.ps1` (the one elevated step: a firewall rule for phone access), `move-model-files.ps1` (moves model files to another drive and leaves links). |
 
 Inside `saraswati-core`, by file: `agent.rs` (the loop), `permissions.rs` and `direct.rs` (the
 safety boundary and the no-shell command checker), `tools.rs` and `apps.rs` (built-in tools,
@@ -126,6 +126,29 @@ own page. `comfyui.rs` writes the file that points it at the model folders, copi
 starter workflow, keeps its output, input and settings under `~/.saraswati/comfyui`, and asks
 it to unload its models when chat or the Studio needs the GPU. It is never interrupted while
 it works, and never listens beyond this computer, because it has no sign-in.
+
+## The "How it works" tab
+
+`web/src/guide/GuideScreen.tsx` is a reading page inside the app: nine short sections with
+diagrams built from HTML boxes and bars plus a little inline SVG (no drawing library), so
+they wrap on a phone. It has no server code of its own. Its "Right now on this PC" bars read
+the same `/machine/live` data as the Machine screen; the three worked cases are figures
+measured on this PC (BENCHMARKS.md, D-026, D-027). `web/tests/guide.spec.ts` checks the
+sections, the live figures and the phone layout, and writes its screenshots.
+
+## Abliterated builds
+
+A catalog entry may carry a `label` ("abliterated"). For a model registered from a file the
+label is stored with it; for one pulled through Ollama, which stores none, lists fill it in
+from the catalog (`catalog::label_for`). The label is shown beside the name wherever models
+are listed. Nothing else treats such a model differently: the permission layer never trusted
+any model (D-029).
+
+## Model files on another drive
+
+A model file may be a file link to another drive (`scripts/move-model-files.ps1`). Every
+runtime opens the link like the file. The Studio's remove follows the link and deletes what
+it points at, if it has the same file name.
 
 ## State
 

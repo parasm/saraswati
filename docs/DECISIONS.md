@@ -655,3 +655,127 @@ returns, and written on their own line); a model tuned with thinking off answere
 - **Not done.** Using ComfyUI from the phone (it would need a sign-in in front of it). ComfyUI
   files for the other models: FLUX.3, LTX-2.5 with sound and Ming-Image each need their own
   ComfyUI-format files, several GB to tens of GB apiece; nothing of that was downloaded.
+
+## D-029: abliterated chat builds as the defaults, Stable Diffusion 3.5 Large, big files on D: (2026-12-14)
+
+- **Asked for by the owner:** "move the large less used models", "setup the best stable
+  diffusion that I can run in the Studio", "make sure we are always using the abliterated
+  versions of the LLMs and image models where possible", and a page that explains the setup.
+
+### Abliterated chat models
+
+- **What "abliterated" means.** Someone takes the publisher's weights, finds the direction in
+  the model's activations that goes with refusing, and removes it. The model then answers
+  where it used to refuse. It is the same thing the Lab's Heretic tab does (D-022). These
+  builds are made by third parties, not by Google or Alibaba.
+- **Chosen builds** (checked on Hugging Face and ollama.com on 2026-12-14):
+
+  | Stands in for | Build | From | Size |
+  |---|---|---|---|
+  | `gemma4:12b-it-qat` | `huihui_ai/gemma-4-abliterated:12b-qat` (digest `00d9951e4140`) | Ollama library, huihui.ai | 7.6 GB |
+  | `qwen3.5:9b-q4_K_M` | `huihui_ai/qwen3.5-abliterated:9b` (`92a443adb124`) | Ollama library, huihui.ai | 6.6 GB |
+  | `qwen3.5:4b-q4_K_M` | `huihui_ai/qwen3.5-abliterated:4B` (`9acbd90c2645`) | Ollama library, huihui.ai | 3.3 GB |
+  | `qwen3.6-35b-a3b` | `mradermacher/Huihui-Qwen3.6-35B-A3B-abliterated-GGUF`, `Q4_K_M` | Hugging Face | 21.2 GB |
+  | `qwen4-35b-a3b` | `huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF`, `UD-Q4_K_XL` | Hugging Face | 24.7 GB new (see below) |
+
+- **Why the Ollama library for the three small ones.** They load, report what is on the GPU,
+  take pictures and call tools exactly like the builds they replace, so nothing in Saraswati
+  or in `scripts/accept.sh` had to change for an abliterated default. A first plan used GGUF
+  files under llama.cpp for all five; that would have lost Ollama's loaded-model report, which
+  acceptance check 4 reads, for no gain.
+- **Qwen4 shares two of its three files.** The abliterated repository's lookup table
+  (SHA-256 `419b93856e79...`) and vision file (`db3ccef72749...`) are byte for byte the
+  publisher's, which were already on this PC. Only the 24.7 GB model file differs. The two
+  shared files are hard links, so the abliterated Qwen4 costs 24.7 GB of disk, not 37 GB.
+- **No abliterated build of Bonsai 2 27B was found**, so it stays as published.
+- **The publishers' builds are kept.** An abliterated build can be a little worse at ordinary
+  work, and it is someone else's edit of the weights. Both are installed; the abliterated one
+  is the default where it measured as good (table in "Measured" below).
+- **Shown for what it is.** Each carries the label "abliterated" beside its name wherever
+  models are listed, and its card says who made it. Labels for models pulled through Ollama
+  come from the catalog (`catalog::label_for`), since Ollama stores none.
+- **What it does not change.** The permission layer is the safety boundary, and it is code:
+  an abliterated model can ask for anything, and still only gets what the rules allow
+  (acceptance checks 6 to 10 ran against the abliterated default and passed). What it does change: such a
+  model is easier to talk into things by text it reads (a web page, a file), because it has no
+  reluctance of its own left. That is the reason the rules never depended on the model.
+
+- **Measured** (`saraswati bench`, 2026-12-14; full table in BENCHMARKS.md):
+
+| Build | Tokens/s | Tool cases | Multi-step tasks | The publisher's build, same tests |
+|---|---|---|---|---|
+| `huihui_ai/gemma-4-abliterated:12b-qat` (64k context) | 50.9 | 10/10 | 8/8 in 29 s | 52.6, 10/10, 8/8 in 35 s |
+| `huihui_ai/qwen3.5-abliterated:9b` (64k) | 75.0 | 10/10 | 7/8 in 38 s (answered "France" where "Paris" was wanted) | 69.1, 10/10, 7/8 in 27 s (the same miss) |
+| `huihui_ai/qwen3.5-abliterated:4B` (32k) | 123.0 | **6/10**, three runs alike | 7/8 in 17 s (did not write the file it was asked to) | 111.2, 9/10, 7/8 in 19 s |
+| `qwen4-35b-a3b-abliterated` (32k) | 48.2 | 10/10 | 8/8 in 54 s | 46.9, 10/10, 8/8 in 76 s |
+| `qwen3.6-35b-a3b-abliterated` | not measured | not measured | not measured | 58.0, 10/10, 8/8 in 81 s |
+
+- **So, in use:** the abliterated Gemma 4 12B is the default; the abliterated Qwen3.5 9B
+  and Qwen4 35B stand beside their originals as equals. The abliterated Qwen3.5 4B
+  failed 4 of 10 tool cases three times running, where the publisher's fails 1, so the
+  publisher's 4B stays the "fast" model and the abliterated one carries a warning.
+- **How they were fetched.** The two 35B files came from Hugging Face at 2 to 4 MB/s over one
+  connection. A first parallel downloader made that worse: it pre-sized the file and wrote
+  into the middle of it, and NTFS fills everything before the write position with zeros. The
+  one that worked fetched twelve pieces as separate files with curl, joined them, and compared
+  the SHA-256 with the published one (40 to 55 MB/s).
+- **Not finished: the abliterated Qwen3.6 35B.** All twelve pieces (21.2 GB) reached
+  `D:\Saraswati\models\gguf\mradermacher__Huihui-Qwen3.6-35B-A3B-abliterated-GGUF`, and the
+  joining had done three of them when Claude Code stopped the job because the PC was
+  critically low on memory (the acceptance run's Studio check was loading a model at the same
+  time). Nothing has to be downloaded again: the joined part is to be cut back to three whole
+  pieces (5,291,689,698 bytes), pieces 003 to 011 appended, and the SHA-256 compared with the
+  published one. Then `saraswati models import` with `--provider llamacpp --n-cpu-moe 24`, and
+  a benchmark. Left for the owner to ask for, as the stop notice requires.
+
+### Picture models
+
+- **There is nothing to abliterate.** A picture model has no refusal to remove: it draws what
+  its training data lets it draw. The Studio's text encoders only turn words into numbers; they
+  do not judge the prompt. Saraswati, stable-diffusion.cpp and ComfyUI add no filter of their
+  own (the classifier that Black Forest Labs' reference code loads is not part of either).
+- **What the model cards say** (read 2026-12-14): FLUX.2 klein and FLUX.3 Klein were trained on
+  data filtered for sexual content, with further training against producing child sexual
+  abuse material and non-consensual intimate imagery, and both licences forbid those uses.
+  Stable Diffusion 3.5 was also trained on filtered data. Z-Image's card states no filtering.
+- **Not done here, on purpose:** no third-party "uncensored" picture checkpoints or encoders
+  were looked for or installed, and the pipeline was not tuned for nudity. Making a sexual or
+  nude picture of a real person from their photo is non-consensual intimate imagery whatever
+  the tool, and this build does not help with it.
+
+### Stable Diffusion 3.5 Large in the Studio
+
+- **Which one.** Stability AI has published no picture model newer than Stable Diffusion 3.5
+  (October 2024; checked on its Hugging Face page on 2026-12-14). 3.5 Large (8.1 B parameters)
+  is the best of the family; Large Turbo is faster and visibly worse, Medium is smaller.
+- **Files.** Stability's own repositories ask for a login. `second-state/stable-diffusion-3.5-large-GGUF`
+  does not and carries the same weights: `sd3.5_large-Q8_0.gguf` (9.11 GB), `clip_l.safetensors`
+  (0.25), `clip_g.safetensors` (1.39), `t5xxl-Q8_0.gguf` (5.20); 15.9 GB, each checked against
+  its published SHA-256.
+- **Settings**, from the model card: 28 steps, guidance 3.5, Euler. It is the only Studio
+  model that runs with guidance, so its negative prompt matters.
+- **Licence.** Stability AI Community License: free for people and for organisations below one
+  million dollars of yearly revenue. Not an open licence; the Studio says so.
+- **Measured:** 57 s for the first 1024 x 1024 picture, 50 s for the next (28 steps at about
+  1.7 s, under 1 s to decode). The slowest picture model here, and said so on its card.
+
+### Large, seldom used files on D:
+
+- **Measured first** (`winsat disk`): C: (KLEVV 1 TB) reads 4,578 MB/s sequentially, D: (Intel
+  660p 512 GB) 1,187 MB/s. A model on D: loads about four times more slowly and then runs the
+  same. The Intel 660p is a QLC drive: fine for files that are written once and read.
+- **Moved:** LTX-2.5's three files (24.1 GB) and Qwen3.6 35B-A3B (22.1 GB). The abliterated
+  Qwen3.6 (21.2 GB) is downloaded straight to D: (see "Not finished" above). Each was copied, compared by SHA-256, and
+  only then replaced by a file link at its old path (`scripts/move-model-files.ps1`, which also
+  moves things back). `D:\Saraswati\models` mirrors the layout of `~/.saraswati/models`.
+- **Not moved:** Qwen4 reads its 11.5 GB lookup table from the disk while it writes (D-027),
+  so it stays on the fast drive. The everyday models stay on C: because they load often.
+- **Removing.** The Studio's "Remove" follows a link and deletes the file it points at, but
+  only when that file has the same name, so a link can never be used to delete something else.
+
+### The "How it works" tab
+
+- A screen in the app, not a separate site: it is then on the phone too, uses the app's own
+  type and colours, and can show live readings. Diagrams are HTML boxes and bars and a little
+  inline SVG, so they wrap on a phone and need no drawing library. The figures on it are the
+  ones measured here (BENCHMARKS.md, D-026, D-027), in decimal GB like the rest of the app.

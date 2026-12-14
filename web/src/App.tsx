@@ -18,6 +18,7 @@ import {
 import { gbNumber } from './lib/format';
 import { useStore } from './lib/store';
 import { isActive, labStore, refreshLab } from './lab/lab';
+import { GuideScreen } from './guide/GuideScreen';
 import { LabScreen } from './lab/LabScreen';
 import { StudioScreen } from './studio/StudioScreen';
 import { isActive as studioActive, refreshStudio, studioStore } from './studio/studio';
@@ -27,6 +28,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { ToolsScreen } from './screens/ToolsScreen';
 import {
   IconChat,
+  IconGuide,
   IconHelp,
   IconLab,
   IconMachine,
@@ -39,7 +41,7 @@ import {
 } from './ui/icons';
 import { Banner, Dialog, ModelLabel, Toasts } from './ui/primitives';
 
-const NAV: { screen: Screen; label: string; icon: ReactNode; key?: string }[] = [
+const NAV: { screen: Screen; label: string; icon: ReactNode; key?: string; short?: string }[] = [
   { screen: 'chat', label: 'Chat', icon: <IconChat />, key: '1' },
   { screen: 'models', label: 'Models', icon: <IconModels />, key: '2' },
   { screen: 'machine', label: 'Machine', icon: <IconMachine />, key: '3' },
@@ -47,6 +49,7 @@ const NAV: { screen: Screen; label: string; icon: ReactNode; key?: string }[] = 
   { screen: 'settings', label: 'Settings', icon: <IconSettings />, key: '5' },
   { screen: 'studio', label: 'Studio', icon: <IconStudio /> },
   { screen: 'lab', label: 'Lab', icon: <IconLab /> },
+  { screen: 'guide', label: 'How it works', short: 'Guide', icon: <IconGuide /> },
 ];
 
 function isTyping(target: EventTarget | null): boolean {
@@ -275,7 +278,7 @@ function Shell() {
             }}
           >
             {item.icon}
-            <span>{item.label}</span>
+            <span>{phone ? (item.short ?? item.label) : item.label}</span>
             {item.screen === 'chat' && waiting > 0 ? (
               <span className="nav-badge" title="Tool calls waiting for approval">
                 {waiting}
@@ -326,6 +329,7 @@ function Shell() {
         {route.screen === 'settings' && <SettingsScreen />}
         {route.screen === 'studio' && <StudioScreen id={route.id} />}
         {route.screen === 'lab' && <LabScreen jobId={route.id} />}
+        {route.screen === 'guide' && <GuideScreen />}
       </main>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}

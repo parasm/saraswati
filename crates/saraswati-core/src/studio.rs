@@ -304,6 +304,66 @@ pub fn catalog() -> Vec<StudioModel> {
             temporal_tiling: false,
         },
         StudioModel {
+            id: "sd35-large",
+            title: "Stable Diffusion 3.5 Large",
+            kind: "image",
+            recipe: "sd35-large",
+            publisher: "Stability AI",
+            released: "2024-10",
+            licence: "Stability AI Community License",
+            licence_note: Some(
+                "Not an open licence: free for research, non-commercial use, and commercial use by people and organisations with less than 1 million dollars of yearly revenue. Read the terms on the model's page.",
+            ),
+            about: "The largest and newest Stable Diffusion (Stability AI has published no later picture model). It follows \"Leave out\" and takes its time: full guidance, 28 steps.",
+            speed: "About 50 seconds a picture here: 28 steps at about 1.7 seconds each. The slowest of the picture models.",
+            caveat: None,
+            edits: false,
+            start_image: false,
+            files: vec![
+                // A complete checkpoint (the model and its VAE) in stable-diffusion.cpp's own format.
+                file(
+                    "model",
+                    "checkpoints",
+                    "second-state/stable-diffusion-3.5-large-GGUF",
+                    "sd3.5_large-Q8_0.gguf",
+                    9.11,
+                ),
+                file(
+                    "clip_l",
+                    "text_encoders",
+                    "second-state/stable-diffusion-3.5-large-GGUF",
+                    "clip_l.safetensors",
+                    0.25,
+                ),
+                file(
+                    "clip_g",
+                    "text_encoders",
+                    "second-state/stable-diffusion-3.5-large-GGUF",
+                    "clip_g.safetensors",
+                    1.39,
+                ),
+                file(
+                    "t5xxl",
+                    "text_encoders",
+                    "second-state/stable-diffusion-3.5-large-GGUF",
+                    "t5xxl-Q8_0.gguf",
+                    5.20,
+                ),
+            ],
+            sizes: vec![SQUARE, LANDSCAPE, PORTRAIT, SMALL],
+            steps: 28,
+            fixed_steps: false,
+            cfg: 3.5,
+            sampler: Some("euler"),
+            sigmas: vec![],
+            fps: None,
+            max_seconds: None,
+            default_seconds: None,
+            frame_step: 1,
+            vae_tile: 0,
+            temporal_tiling: false,
+        },
+        StudioModel {
             id: "fastwan22-5b",
             title: "FastWan 2.2 (5B)",
             kind: "video",
@@ -711,6 +771,34 @@ async fn convert_file(
     Ok(())
 }
 
+/// Deletes one model file and returns the bytes freed. A file that was moved to another drive
+/// leaves a link behind: then what the link points at is deleted as well (or the space would
+/// never come back), but only if it has the same file name, so a link can never be used to
+/// delete something else.
+fn remove_model_file(path: &Path) -> u64 {
+    let mut freed = 0;
+    if let Ok(moved) = std::fs::read_link(path) {
+        let moved = if moved.is_absolute() { moved } else { path.with_file_name(moved) };
+        if let Ok(meta) = std::fs::metadata(&moved)
+            && meta.is_file()
+            && moved.file_name() == path.file_name()
+            && std::fs::remove_file(&moved).is_ok()
+        {
+            freed += meta.len();
+        }
+        let _ = std::fs::remove_file(path);
+        return freed;
+    }
+    for target in [path.to_path_buf(), PathBuf::from(format!("{}.part", path.display()))] {
+        if let Ok(meta) = std::fs::metadata(&target)
+            && std::fs::remove_file(&target).is_ok()
+        {
+            freed += meta.len();
+        }
+    }
+    freed
+}
+
 /// Deletes a model's files, except those another downloaded model also uses. Returns the
 /// bytes freed.
 pub fn remove_model(store: &Store, id: &str) -> Result<u64> {
@@ -732,13 +820,7 @@ pub fn remove_model(store: &Store, id: &str) -> Result<u64> {
         if path.parent().and_then(Path::parent) != Some(models_dir().as_path()) {
             continue;
         }
-        for target in [path.clone(), PathBuf::from(format!("{}.part", path.display()))] {
-            if let Ok(meta) = std::fs::metadata(&target)
-                && std::fs::remove_file(&target).is_ok()
-            {
-                freed += meta.len();
-            }
-        }
+        freed += remove_model_file(&path);
     }
     // The runtime may still hold the files it was using; a fresh start sees the new list.
     if active(store).is_none() {
@@ -1236,7 +1318,11 @@ mod tests {
         for model in &models {
             assert!(matches!(model.kind, "image" | "video"), "{}", model.id);
             assert!(!model.sizes.is_empty() && !model.files.is_empty(), "{}", model.id);
-            assert!(model.files.iter().any(|f| f.slot == "diffusion_model"), "{}", model.id);
+            assert!(
+                model.files.iter().any(|f| matches!(f.slot, "diffusion_model" | "model")),
+                "{}",
+                model.id
+            );
             for size in &model.sizes {
                 assert!(size.width % 32 == 0 && size.height % 32 == 0, "{} {size:?}", model.id);
             }
@@ -1245,7 +1331,10 @@ mod tests {
                     crate::hf::valid_repo(wanted.repo) && crate::hf::valid_file(wanted.file),
                     "{wanted:?}"
                 );
-                assert!(matches!(wanted.folder, "diffusion_models" | "text_encoders" | "vae"), "{wanted:?}");
+                assert!(
+                    matches!(wanted.folder, "diffusion_models" | "text_encoders" | "vae" | "checkpoints"),
+                    "{wanted:?}"
+                );
                 if let Some(convert) = wanted.convert {
                     assert!(crate::hf::valid_file(convert.from), "{wanted:?}");
                     assert!(
@@ -1343,6 +1432,65 @@ mod tests {
         assert_eq!(body["vae_tiling_params"]["temporal_tiling"], true);
         assert_eq!(body["model"]["models"]["llm"], "text_encoders/gemma4-12b-with-proj-ltx-2.5-Q4_K.gguf");
         assert_eq!(settings["seconds"], 5);
+    }
+
+    #[test]
+    fn stable_diffusion_uses_guidance_and_a_whole_checkpoint() {
+        let request = GenerateRequest {
+            model: "sd35-large".into(),
+            prompt: "a lotus".into(),
+            negative_prompt: Some("blurry".into()),
+            ..Default::default()
+        };
+        let (model, settings, body) = plan(&request).unwrap();
+        assert_eq!(body["model"]["recipe"], "sd35-large");
+        assert_eq!(body["model"]["models"]["model"], "checkpoints/sd3.5_large-Q8_0.gguf");
+        assert_eq!(body["model"]["models"]["t5xxl"], "text_encoders/t5xxl-Q8_0.gguf");
+        assert_eq!(body["sample_params"]["guidance"]["txt_cfg"], 3.5);
+        assert_eq!(body["negative_prompt"], "blurry");
+        assert_eq!(settings["steps"], 28);
+        assert!(model.licence_note.is_some());
+    }
+
+    #[test]
+    fn removing_a_model_that_was_moved_removes_what_the_link_points_at() {
+        let dir = std::env::temp_dir().join(format!("saraswati-studio-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("far")).unwrap();
+        std::fs::create_dir_all(dir.join("near")).unwrap();
+
+        // An ordinary file, and a half-finished download beside it.
+        let plain = dir.join("near").join("plain.gguf");
+        std::fs::write(&plain, b"12345").unwrap();
+        std::fs::write(dir.join("near").join("plain.gguf.part"), b"123").unwrap();
+        assert_eq!(remove_model_file(&plain), 8);
+        assert!(!plain.exists() && !dir.join("near").join("plain.gguf.part").exists());
+
+        // A file that lives elsewhere, with a link where it used to be.
+        let far = dir.join("far").join("model.gguf");
+        std::fs::write(&far, b"weights").unwrap();
+        let link = dir.join("near").join("model.gguf");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&far, &link);
+        #[cfg(not(windows))]
+        let linked = std::os::unix::fs::symlink(&far, &link);
+        // Windows lets only an administrator (or developer mode) make links; without that
+        // right this half cannot be set up, and the first half above still stands.
+        if linked.is_ok() {
+            assert_eq!(remove_model_file(&link), 7, "the bytes that came back are the moved file's");
+            assert!(!far.exists(), "the file on the other drive is gone");
+            assert!(std::fs::symlink_metadata(&link).is_err(), "and so is the link");
+
+            // A link to a file with another name is not followed: only the link goes.
+            let other = dir.join("far").join("something-else.txt");
+            std::fs::write(&other, b"keep me").unwrap();
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_file(&other, &link).unwrap();
+            #[cfg(not(windows))]
+            std::os::unix::fs::symlink(&other, &link).unwrap();
+            assert_eq!(remove_model_file(&link), 0);
+            assert!(other.exists() && std::fs::symlink_metadata(&link).is_err());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

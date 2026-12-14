@@ -1,11 +1,14 @@
 # Progress
 
-> **Resume here:** the build is finished and has been extended twice since. `v1` and `v2` are tagged;
-> the Studio (pictures and clips) and Qwen4, then ComfyUI, were added on 2026-12-14 at the owner's request, and
-> `scripts/accept.sh all` then gave: 21 passed, 0 failed, 0 skipped (the newest run, after ComfyUI was added). Read
-> `docs/FINAL_REPORT.md` first (sections 7 and 8 are the additions). Still needing the owner: looking at the
-> app and a clip on the real screen and phone, EXPO in the BIOS. Next real work, if asked: a
-> "make a picture" tool for chat, sound for LTX-2.5 clips (needs ffmpeg), a Lab run on a larger base.
+> **Resume here:** the build is finished and has been extended three times since. The newest round
+> (2026-12-14, last entry below) added Stable Diffusion 3.5 Large, abliterated chat builds as the
+> defaults, big files on D:, and the "How it works" tab. **Two things from it are open, both stopped
+> when the PC ran low on memory and both waiting for the owner's go-ahead:** (1) `scripts/accept.sh all`
+> passed checks 1 to 19 on this build and never reached 20 (studio) and 21 (comfyui): run
+> `scripts/accept.sh studio comfyui` with nothing else heavy running; (2) the abliterated Qwen3.6 35B is
+> on D: as pieces, to be joined, verified, registered and benchmarked (DECISIONS D-029, "Not finished").
+> Read `docs/FINAL_REPORT.md` first (sections 7 to 9 are the additions). Still needing the owner: looking
+> at the app and a clip on the real screen and phone, EXPO in the BIOS.
 
 Append-only below. Newest entries at the bottom.
 
@@ -577,3 +580,147 @@ moving one means a folder link or a new setting. C: has 40% free.
 sound) or Ming-Image. The Studio's other main model files were not tried in ComfyUI. The
 "Open ComfyUI" button and `saraswati comfyui open` were not exercised, on purpose: they open a
 browser on the real desktop. ComfyUI's page itself was loaded and used in a headless browser.
+
+## 2026-12-14, big files on D:, Stable Diffusion 3.5, abliterated builds, "How it works"
+
+**Asked for by the owner:** "yes move the large less used models. Also setup the best stable
+diffusion that I can run in the Studio", "make sure we are always using the abliterated versions
+of the LLMs and image models where possible", and a simply written page, with diagrams, of how
+the whole setup works, "can even put it in the saraswati app as a tab". Decisions: D-029.
+
+**What I did.**
+
+- **Moved four files to D:** behind file links, each copy compared with its original first.
+  The move is now `scripts/move-model-files.ps1` (also moves back; refuses to go below 15% free).
+- **Stable Diffusion 3.5 Large** added to the Studio (`sd35-large`, 15.9 GB, four files,
+  each checked against its published SHA-256).
+- **Abliterated chat builds:** Gemma 4 12B, Qwen3.5 9B and 4B from the Ollama library, Qwen4
+  35B from Hugging Face (its lookup table and vision file are hard links to the publisher's,
+  which are byte for byte the same). Benchmarked against the originals; the abliterated Gemma 4
+  is the default. Models pulled through Ollama now get their "abliterated" label from the catalog.
+- **"How it works"** is a tab in the app (`web/src/guide`), with a browser test.
+- **The Studio's remove** follows a file link, so removing a moved model frees D: too.
+
+**Evidence** (real output, trimmed).
+
+The move:
+
+```
+moved media\diffusion_models\ltx-2.5-22b-distilled-Q4_K_M.gguf: 13.58 GB in 210 s, sha256 ba40d5377031... equal on both drives; link: SymbolicLink
+moved media\text_encoders\gemma4-12b-with-proj-ltx-2.5-Q4_K.gguf: 9.08 GB in 155 s, sha256 3106f5655b41... equal on both drives; link: SymbolicLink
+moved media\vae\ltx-2.5-video-vae-conv-bf16.safetensors: 1.45 GB in 10 s, sha256 685b06ee3d9b... equal on both drives; link: SymbolicLink
+moved gguf\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf: 22.13 GB in 423 s, sha256 ac0e2c1189e0... equal on both drives; link: SymbolicLink
+C: 394 GB free of 930 GB (42%)
+D: 433 GB free of 476 GB (91%)
+```
+
+Afterwards `saraswati studio status` still listed LTX-2.5 as ready and `saraswati models list`
+still showed `qwen3.6-35b-a3b` at 22.1 GB: both read through the links.
+
+Stable Diffusion 3.5 Large, twice, through `saraswati studio image ... -m sd35-large`:
+
+```
+picture made in 57 s: C:\Users\paras\.saraswati\studio\06257195-c3d3-417a-a7bd-e6f41db4115c.png
+picture made in 50 s: C:\Users\paras\.saraswati\studio\bf11e421-2ef8-4648-94bd-e418b515fd0b.png
+[I] sample completed in 47.77 s --- executor.cpp:22
+[I] vae_decode completed in 961.87 ms --- executor.cpp:22
+```
+
+The second picture was opened and looked at: a white lotus on a pond at dawn, as asked, sharp,
+no artefacts. Both test pictures were then removed from the gallery.
+
+The abliterated builds (`saraswati bench`):
+
+```
+huihui_ai/gemma-4-abliterated:12b-qat @ 65536: load 3.0 s, first token 123 ms, 50.9 tok/s, peak VRAM 10506 MiB, 100% on GPU
+huihui_ai/gemma-4-abliterated:12b-qat: tool calling 10/10
+huihui_ai/gemma-4-abliterated:12b-qat: agent tasks 8/8 in 29 s
+huihui_ai/qwen3.5-abliterated:9b @ 65536: load 2.8 s, first token 130 ms, 75.0 tok/s, peak VRAM 9848 MiB, 100% on GPU
+huihui_ai/qwen3.5-abliterated:9b: tool calling 10/10
+huihui_ai/qwen3.5-abliterated:9b: agent tasks 7/8 in 38 s
+  failed no-tool-needed: wanted Paris, got: France
+huihui_ai/qwen3.5-abliterated:4B: tool calling 6/10          (three runs, the same four each time)
+  failed fetch: request failed: ollama returned an error: expected element type <function> but have <parameter>
+  failed status: request failed: ollama returned an error: XML syntax error on line 3: element <function> closed by </parameter>
+  failed open: expected open, got launch_app
+  failed no-tool: called run_command when no tool was needed
+qwen3.5:4b-q4_K_M: tool calling 9/10                         (the publisher's, run again beside it)
+ok Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf: 24.72 GB in 1077 s, sha256 b0c91ab0199b... matches the published one
+registered as `qwen4-35b-a3b-abliterated` (llamacpp).
+qwen4-35b-a3b-abliterated @ 32768: load 0.4 s, first token 281 ms, 48.2 tok/s, peak VRAM 14011 MiB
+qwen4-35b-a3b-abliterated: tool calling 10/10
+qwen4-35b-a3b-abliterated: agent tasks 8/8 in 54 s
+```
+
+Picture input, asked "What is in this picture? One sentence." about the test lotus:
+the abliterated Gemma 4 answered "A white lotus flower blooms gracefully in a serene pond,
+surrounded by a soft morning mist and reflected in the clear water."; the abliterated Qwen4
+gave a like answer. The test conversations were deleted afterwards.
+
+`saraswati models list` now (the label column is new):
+
+```
+huihui_ai/qwen3.5-abliterated:4B ollama       3.3 GB 4.5B     Q4_K_M        32768          [abliterated]
+huihui_ai/qwen3.5-abliterated:9b ollama       6.6 GB 9.7B     Q4_K_M        65536 alternative [abliterated]
+huihui_ai/gemma-4-abliterated:12b-qat ollama       7.6 GB 11.9B    Q4_K_M        65536 daily    [abliterated]  (default)
+gemma4:12b-it-qat            ollama       7.2 GB 11.9B    Q4_0          65536 daily
+qwen3.5:4b-q4_K_M            ollama       3.3 GB 4.2B     Q4_K_M        32768 fast
+qwen4-35b-a3b-abliterated    llamacpp    24.7 GB -        -             32768 strong   [abliterated]
+```
+
+"How it works": `npx playwright test --project=ui -g "How it works"` gave `2 passed` (nine
+sections, at least nine diagrams, live GPU and RAM figures equal to `/machine/live`, the
+contents list jumps, nothing wider than a 390-pixel screen). The eight screenshots in
+`docs/screenshots/guide*.png` and `phone-guide*.png` were looked at; two layout faults they
+showed (stretched boxes in the tools diagram) were fixed.
+
+Unit tests: `cargo test --workspace` passed (core 135); `cargo fmt --check` and
+`cargo clippy --workspace --all-targets -- -D warnings` clean; `npm run lint` and `npm run build` clean.
+
+`scripts/accept.sh all` on this build, with the abliterated Gemma 4 as the default, got this far:
+
+```
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model huihui_ai/gemma-4-abliterated:12b-qat is installed
+PASS  04 gpu             huihui_ai/gemma-4-abliterated:12b-qat is entirely on the GPU (8504003787 bytes) at its configured context of 65536
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-3864; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word cedarheron (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-use...
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 2 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 11 installed models have speed and tool-calling rows
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 44 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 4 (Mean response length 104.3 (was 406.0), PIQA acc_norm 0.6844 (was 0.6931)); saved locally, labelled mo...
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+PASS  17 hf              search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an ...
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Fir...
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad...
+```
+
+**Then the run was stopped, and so was the last download.** Claude Code ended both background
+jobs because the PC was critically low on memory. At that moment check 20 was loading a
+picture model, Ollama still held the chat model, a 21 GB file was being joined on D:, and the
+owner's own programs were open. Checks 20 and 21 therefore did not run on this build. The
+picture runtime the run had left behind was stopped (memory went back to 20 GB free).
+One picture was then made by hand with this build as a light check, not as a substitute:
+
+```
+picture made in 6 s: C:\Users\paras\.saraswati\studio\2e2cecb4-e979-4360-9d5b-79a0ad7a31cf.png      (flux2-klein-4b, 768 x 768; removed afterwards)
+```
+
+**Not done, or not checked.**
+
+- Acceptance checks 20 (studio) and 21 (comfyui) on this build. They passed on the build
+  before it (previous entry); the Studio's code changed only by one model entry and the
+  link-aware remove. Not rerun, because the stop notice says to restart only when asked.
+- The abliterated Qwen3.6 35B: all pieces are on D:, three of twelve joined. Not verified, not
+  registered, not benchmarked (D-029 says exactly what is left).
+- Whether the abliterated builds in fact refuse less: nothing was asked of them to find out.
+- Nothing was done to make picture models produce what they were not trained on, and no
+  third-party "uncensored" picture models were installed (D-029 gives the reason).
+- The "How it works" page on a real phone.
+- An abliterated Bonsai 2 27B: none was found.

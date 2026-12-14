@@ -23,7 +23,7 @@ export default defineConfig<{ realLab: boolean }>({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'ui', testMatch: 'ui.spec.ts' },
+    { name: 'ui', testMatch: ['ui.spec.ts', 'guide.spec.ts'] },
     { name: 'flows', testMatch: ['flows.spec.ts', 'lab.spec.ts'] },
     // A phone in the hand: 390x844, touch, and the browser's mobile viewport rules.
     { name: 'phone', testMatch: 'phone.spec.ts', use: PHONE },
