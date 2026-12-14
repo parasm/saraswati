@@ -366,6 +366,18 @@ pub async fn bench_model(
     // Thinking is switched off where the model allows it, so models are compared on the same footing.
     let details = provider.show(model).await.ok();
     let think = details.as_ref().filter(|d| d.thinking_optional).map(|_| false);
+    // Ollama's KV-cache type is a setting of the whole runtime; a llama-server model carries its own.
+    let kv_cache: String = if provider.kind() == "ollama" {
+        crate::runtime::OllamaRuntime::load(&app.store).kv_cache_type.unwrap_or_else(|| "f16".into())
+    } else {
+        resolved
+            .settings
+            .notes
+            .as_ref()
+            .and_then(|n| n["llama_server"]["kv_cache_type"].as_str())
+            .unwrap_or("f16")
+            .to_string()
+    };
     let mut speed = Vec::new();
     for &num_ctx in contexts {
         progress(&format!("{model}: speed at context {num_ctx}"));
@@ -388,6 +400,7 @@ pub async fn bench_model(
                 "loaded_context": run.loaded_context,
                 "completion_tokens": run.completion_tokens,
                 "thinking": think,
+                "kv_cache": kv_cache,
             })),
             ..Default::default()
         })?;
@@ -435,28 +448,32 @@ pub fn render_markdown(rows: &[Benchmark]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "| Model | Context | Load (s) | First token (ms) | Tokens/s | Prompt tokens/s | Peak VRAM (MiB) | Model in VRAM (MiB) | On GPU |"
+        "| Model | Context | KV cache | Load (s) | First token (ms) | Tokens/s | Prompt tokens/s | Peak VRAM (MiB) | Model in VRAM (MiB) | On GPU |"
     );
-    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|---|");
     for model in &models {
-        // Newest row per context size.
-        let mut seen: Vec<u32> = Vec::new();
+        // Newest row per context size and KV-cache type.
+        let kv_of = |row: &Benchmark| {
+            row.details.as_ref().and_then(|d| d["kv_cache"].as_str()).unwrap_or("f16").to_string()
+        };
+        let mut seen: Vec<(u32, String)> = Vec::new();
         let mut speed: Vec<&Benchmark> = Vec::new();
         for row in rows.iter().filter(|r| r.model == *model && r.kind == "speed") {
-            let ctx = row.num_ctx.unwrap_or(0);
-            if !seen.contains(&ctx) {
-                seen.push(ctx);
+            let key = (row.num_ctx.unwrap_or(0), kv_of(row));
+            if !seen.contains(&key) {
+                seen.push(key);
                 speed.push(row);
             }
         }
-        speed.sort_by_key(|r| r.num_ctx);
+        speed.sort_by_key(|r| (r.num_ctx, kv_of(r)));
         for row in speed {
             let details = row.details.clone().unwrap_or(Value::Null);
             let _ = writeln!(
                 out,
-                "| `{}` | {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| `{}` | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 row.model,
                 row.num_ctx.map(|c| c.to_string()).unwrap_or_default(),
+                kv_of(row),
                 fmt_opt(row.load_ms.map(|ms| ms / 1000.0), 1),
                 fmt_opt(row.ttft_ms, 0),
                 fmt_opt(row.tokens_per_sec, 1),
@@ -621,7 +638,7 @@ mod tests {
             },
         ];
         let markdown = render_markdown(&rows);
-        assert!(markdown.contains("| `b` | 8192 | 2.5 | 80 | 55.5 |"), "{markdown}");
+        assert!(markdown.contains("| `b` | 8192 | f16 | 2.5 | 80 | 55.5 |"), "{markdown}");
         assert_eq!(markdown.matches("| `b` | 8192").count(), 1, "only the newest row per context");
         assert!(markdown.contains("**9/10**") && markdown.contains("open (expected open)"));
     }

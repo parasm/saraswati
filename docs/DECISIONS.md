@@ -189,3 +189,28 @@ with object arguments: this can only be an MCP server's own broken schema, and t
 still needs approval) and the second half of 20 (with remote access on, only the Tailscale
 address is accepted as a Host, not the MagicDNS name; remote access is off and Tailscale is
 not installed).
+
+## D-014: Hugging Face integration is download-only, token optional (2026-12-14)
+
+- **Asked for by the owner.** Saraswati can search Hugging Face for GGUF repositories, list a
+  repository's files with size, quantization and a fit badge, and download one file with
+  resume and SHA-256 verification against the id Hugging Face publishes. The file is then
+  registered as a model (llama.cpp by default, which runs it where it is; Ollama on request,
+  which copies it into Ollama's store). CLI: `saraswati hf search|files|pull|token`. API:
+  `/api/hf/search`, `/api/hf/files`, `/api/hf/pull`, `/api/hf/token`. UI: Models screen.
+- **No account is needed** for public repositories. A free read token is only needed for
+  gated or private ones. It is read from `HF_TOKEN`, then `~/.saraswati/.env`, then `.env` in
+  the project folder (both git-ignored, both off limits to tools), is sent to huggingface.co
+  only, and is never returned by the API or printed.
+- **Nothing is uploaded, ever.** There is no upload code path.
+- **Disk rule:** a download that would leave the disk under 15% free is refused.
+- **Why llama.cpp by default:** Unsloth notes that Qwen3.5 GGUFs with a separate vision file
+  do not work in Ollama, and importing into Ollama doubles the disk use. llama-server runs
+  any GGUF in place and takes the extra levers (MoE experts in RAM, a vision projector).
+- **API facts used, checked live on 2026-12-14:** `GET /api/models?search=&filter=gguf&sort=downloads`,
+  `GET /api/models/<repo>` (`gated`, `cardData.license`, `gguf.context_length`),
+  `GET /api/models/<repo>/tree/main` (`size`, `lfs.oid` = SHA-256), `GET /<repo>/resolve/main/<file>`
+  (a gated repository answers 401 without a token).
+- **Verified here:** `saraswati hf pull unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf`
+  downloaded 1.28 GB, matched the published SHA-256, registered `qwen3.5-2b-hf`, and the model
+  answered through llama-server at about 205 to 230 tokens/s, including a tool call.

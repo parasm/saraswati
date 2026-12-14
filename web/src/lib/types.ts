@@ -171,10 +171,22 @@ export interface StoredMessage {
   created_at: number;
 }
 
+/** A tool call that is waiting for a person to allow or deny it. Times are ms since the epoch. */
+export interface PendingApproval {
+  call_id: string;
+  conversation_id: string;
+  tool: string;
+  arguments: unknown;
+  reason: string;
+  requested_at: number;
+  expires_at: number;
+}
+
 export interface ConversationDetail {
   conversation: Conversation;
   messages: StoredMessage[];
   running: boolean;
+  pending_approvals?: PendingApproval[];
 }
 
 export type AgentEvent =
@@ -200,7 +212,14 @@ export type AgentEvent =
   | { type: 'tool_running'; call_id: string; tool: string }
   | { type: 'tool_result'; call_id: string; tool: string; ok: boolean; summary: string; content: string }
   | { type: 'tool_denied'; call_id: string; tool: string; decision: string; decided_by: string; reason: string }
-  | { type: 'reply'; message_id: string; stats: ReplyStats }
+  | {
+      type: 'reply';
+      message_id: string;
+      stats: ReplyStats;
+      tokens_per_sec?: number | null;
+      context_used?: number;
+      context_limit?: number;
+    }
   | { type: 'error'; message: string }
   | { type: 'done'; steps: number; context_used: number; context_limit: number; cancelled: boolean };
 
@@ -226,6 +245,8 @@ export interface ToolInfo {
   always_allow: boolean;
   /** False for tools that must ask every time. Absent on older servers, which means true. */
   always_allow_eligible?: boolean;
+  /** Single actions of this tool that are always allowed, for example `sauron:reload`. */
+  always_allow_actions?: string[];
   source: 'builtin' | 'mcp' | 'sauron';
 }
 
@@ -370,3 +391,57 @@ export type BenchEvent =
   | { type: 'progress'; step: string }
   | { type: 'done'; report: { tools_passed: number; tools_total: number } }
   | { type: 'error'; message: string };
+
+// --- Hugging Face (download only) -----------------------------------------------------------------
+
+export interface HfModel {
+  id: string;
+  downloads: number;
+  likes: number;
+  pipeline_tag: string | null;
+  tags: string[];
+  gated: boolean;
+  license: string | null;
+  context_length: number | null;
+  last_modified: string | null;
+}
+
+export interface HfSearchResponse {
+  models: HfModel[];
+  token_set?: boolean;
+}
+
+export interface HfFile {
+  path: string;
+  size_bytes: number;
+  sha256: string | null;
+  quant: string | null;
+  /** A vision projector: used next to a model file, not a model on its own. */
+  is_projector: boolean;
+  /** One piece of a model split over several files. */
+  split_part: boolean;
+}
+
+export interface HfFileRow {
+  file: HfFile;
+  fit: FitReport;
+  downloaded: boolean;
+}
+
+export interface HfFilesResponse {
+  model: HfModel;
+  files: HfFileRow[];
+  budget: Budget;
+  folder: string;
+}
+
+export type HfPullEvent =
+  | { type: 'progress'; file: string; status: string; completed: number; total: number; bytes_per_sec: number }
+  | { type: 'done'; name: string; path: string }
+  | { type: 'error'; message: string }
+  | { type: 'cancelled' };
+
+export interface HfTokenStatus {
+  set: boolean;
+  source: 'environment' | 'file' | null;
+}

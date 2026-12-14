@@ -2,7 +2,8 @@
 # Saraswati acceptance checks: the definition of done (BRIEF.md section 8).
 #
 #   scripts/accept.sh v1            checks 1-13
-#   scripts/accept.sh all           checks 1-16
+#   scripts/accept.sh all           checks 1-16, plus the extra checks
+#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face)
 #   scripts/accept.sh <name>...     only the named checks (for example: build probe)
 #
 # One line per check: PASS, FAIL or SKIP with a reason. Exit status is non-zero if any check
@@ -443,6 +444,44 @@ check_ui() {
   MSG="headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: $bundle"
 }
 
+check_hf() {
+  local t="$TMPROOT/hf" found files sha answer listed gated
+  new_env hf || return 1
+  # Search: at least one GGUF repository comes back for a well-known family.
+  found="$(saraswati hf search "qwen3.5 gguf" --limit 5 --json)" || { MSG="the search failed (is huggingface.co reachable?)"; return 1; }
+  [ "$(printf '%s' "$found" | jq_js 'd.length >= 1 && d.every(m => m.id.includes("/"))')" = "true" ] \
+    || { MSG="the search returned no repositories"; return 1; }
+  # Files: sizes, quantization, a published SHA-256 and a fit verdict for each.
+  files="$(saraswati hf files unsloth/Qwen3.5-2B-GGUF --json)" || { MSG="listing the repository's files failed"; return 1; }
+  sha="$(printf '%s' "$files" | jq_js '(d.files.find(f => f.file.path === "Qwen3.5-2B-Q4_K_M.gguf") || {file:{}}).file.sha256')"
+  echo "published sha256: $sha"
+  [ "${#sha}" = "64" ] || { MSG="the file listing has no SHA-256 for the test file"; return 1; }
+  [ "$(printf '%s' "$files" | jq_js 'd.files.every(f => ["gpu","ram_offload","wont_fit"].includes(f.fit.fit) && f.file.size_bytes > 0)')" = "true" ] \
+    || { MSG="a file in the listing has no size or fit verdict"; return 1; }
+  # A gated repository is refused with an explanation, not a crash (no token is set in this test).
+  gated="$(env -u HF_TOKEN saraswati hf files meta-llama/Llama-3.2-1B-Instruct 2>&1)"
+  echo "gated: $gated"
+  case "$gated" in *gated*|*token*) ;; *) MSG="a gated repository was not reported as needing a token: $gated"; return 1 ;; esac
+  # Download (1.28 GB the first time; instant afterwards), verify, register, and get an answer.
+  saraswati hf pull unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf --name accept-hf-2b --ctx 8192 \
+    || { MSG="the download or registration failed"; return 1; }
+  local file="$HOME/.saraswati/models/gguf/unsloth__Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf"
+  [ -f "$file" ] || { MSG="the downloaded file is not where it should be"; return 1; }
+  [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$sha" ] || { MSG="the downloaded file does not match the published SHA-256"; return 1; }
+  listed="$(saraswati models list --json)"
+  [ "$(printf '%s' "$listed" | jq_js 'd.some(m => m.name === "accept-hf-2b" && m.provider === "llamacpp")')" = "true" ] \
+    || { MSG="the downloaded model is not in the model list"; return 1; }
+  chat_json "$t/turn.ndjson" -m accept-hf-2b --tools none "Reply with exactly the token SARASWATI_HF_OK and nothing else." \
+    || { MSG="the downloaded model did not answer: $(tail -1 "$t/turn.ndjson.err")"; return 1; }
+  answer="$(answer_of "$t/turn.ndjson")"
+  echo "answer: $answer"
+  case "$answer" in *SARASWATI_HF_OK*) ;; *) MSG="the downloaded model answered something else: $answer"; return 1 ;; esac
+  # Leave the GPU as it was found: stop the llama-server this check started.
+  saraswati models unload >/dev/null 2>&1
+  real saraswati runtime status >/dev/null 2>&1
+  MSG="search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation"
+}
+
 check_finetune_smoke() { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_heretic_smoke()  { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
@@ -451,7 +490,9 @@ check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 
 V1_CHECKS="build probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench ui"
 V2_CHECKS="finetune-smoke heretic-smoke import"
-ALL_CHECKS="$V1_CHECKS $V2_CHECKS"
+# Not in the brief: features the owner added later. Run with `extra`, or as part of `all`.
+EXTRA_CHECKS="hf"
+ALL_CHECKS="$V1_CHECKS $V2_CHECKS $EXTRA_CHECKS"
 
 number_of() {
   local n=0 c
@@ -465,7 +506,8 @@ number_of() {
 case "${1:-}" in
   v1)  SELECTED="$V1_CHECKS" ;;
   all) SELECTED="$ALL_CHECKS" ;;
-  "")  echo "usage: scripts/accept.sh v1 | all | <check>..." >&2; exit 2 ;;
+  extra) SELECTED="$EXTRA_CHECKS" ;;
+  "")  echo "usage: scripts/accept.sh v1 | all | extra | <check>..." >&2; exit 2 ;;
   *)   SELECTED="$*" ;;
 esac
 

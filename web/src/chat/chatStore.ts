@@ -8,6 +8,7 @@ import type {
   AuditEntry,
   Conversation,
   ConversationDetail,
+  PendingApproval,
   ReplyStats,
   StoredMessage,
   Tier,
@@ -32,6 +33,8 @@ export interface ToolView {
   decision?: string;
   decidedBy?: string;
   denyReason?: string;
+  /** When an unanswered approval request counts as "deny" (ms since the epoch). */
+  expiresAt?: number;
   /** An answer to the approval request is on its way to the server. */
   answering?: boolean;
   answerError?: string;
@@ -113,6 +116,8 @@ export interface ChatState {
   think: Record<string, boolean>;
   /** What the server says about each tool (tier, whether "always allow" is possible). */
   toolInfo: Record<string, ToolInfo>;
+  /** Every approval request the server is waiting on, from any page or device. */
+  pending: PendingApproval[];
 }
 
 const THINK_KEY = 'saraswati.think';
@@ -136,6 +141,7 @@ export const chatStore = createStore<ChatState>({
   draft: { model: null, system_prompt: null, tool_set: null },
   think: loadThink(),
   toolInfo: {},
+  pending: [],
 });
 
 function emptyConv(id: string): ConvState {
@@ -276,11 +282,21 @@ function buildView(detail: ConversationDetail, audit: AuditEntry[], tools: ToolI
       stats: message.stats,
       tools: calls.map((call) => {
         let pending: ToolState | null = null;
+        const asked = detail.pending_approvals?.find((p) => p.call_id === call.id);
         if (detail.running) {
-          const info = tools.find((t) => t.name === call.name);
-          pending = info && info.tier === 'ask' && !info.always_allow ? 'waiting' : 'running';
+          if (detail.pending_approvals) {
+            // The server says which calls are waiting for an answer.
+            pending = asked ? 'waiting' : 'running';
+          } else {
+            // An older server: work it out from the tool's tier.
+            const info = tools.find((t) => t.name === call.name);
+            pending = info && info.tier === 'ask' && !info.always_allow ? 'waiting' : 'running';
+          }
         }
-        return toolFromHistory(call, results.get(call.id), audits.get(call.id), pending);
+        const view = toolFromHistory(call, results.get(call.id), audits.get(call.id), pending);
+        return asked && view.state === 'waiting'
+          ? { ...view, reason: asked.reason, tier: view.tier ?? 'ask', expiresAt: asked.expires_at }
+          : view;
       }),
     });
   }
@@ -502,7 +518,15 @@ function applyEvent(c: ConvState, event: AgentEvent): ConvState {
     case 'content':
       return appendDelta(c, '', event.text);
     case 'reply': {
-      const stats = withStats(event.stats, c.liveCtx);
+      const stats = withStats(
+        {
+          ...event.stats,
+          tokens_per_sec: event.tokens_per_sec ?? event.stats.tokens_per_sec,
+          context_used: event.context_used ?? event.stats.context_used,
+          context_limit: event.context_limit ?? event.stats.context_limit,
+        },
+        c.liveCtx,
+      );
       const last = c.messages[c.messages.length - 1];
       if (last && last.role === 'assistant' && last.streaming) {
         keyAlias.set(event.message_id, last.key);
@@ -646,6 +670,7 @@ async function runTurn(id: string, request: TurnRequest): Promise<void> {
         flush();
         if (event.type === 'done') finished = true;
         updateConv(id, (c) => applyEvent(c, event));
+        if (event.type === 'tool_request' && event.needs_approval) void refreshPending();
       },
       controller.signal,
     );
@@ -839,11 +864,50 @@ export async function answerApproval(id: string, callId: string, allow: boolean,
   }
 }
 
-/** Conversations with a tool call waiting for an answer (for the navigation badge). */
-export function waitingCount(state: ChatState): number {
-  let count = 0;
-  for (const c of Object.values(state.convs)) {
-    for (const m of c.messages) for (const t of m.tools) if (t.state === 'waiting') count++;
+/**
+ * Asks the server which approval requests are waiting. This is what makes a request started on
+ * another page or device show up here: the navigation badge counts it, and an open conversation
+ * that has one is reloaded so its card appears.
+ */
+export async function refreshPending(): Promise<void> {
+  let pending: PendingApproval[];
+  try {
+    pending = (await api<{ pending: PendingApproval[] }>('/approvals')).pending;
+  } catch {
+    return; // an older server, or a hiccup: the cards on this page still work
   }
-  return count;
+  const before = chatStore.get().pending;
+  const same = before.length === pending.length && before.every((p, i) => p.call_id === pending[i]?.call_id);
+  if (!same) chatStore.set((state) => ({ ...state, pending }));
+  for (const request of pending) {
+    const current = chatStore.get().convs[request.conversation_id];
+    if (!current?.loaded) continue;
+    const shown = current.messages.some((m) => m.tools.some((t) => t.id === request.call_id));
+    if (shown) {
+      // The card is on screen: give it the time it expires.
+      updateConv(request.conversation_id, (c) => ({
+        ...c,
+        messages: c.messages.some((m) => m.tools.some((t) => t.id === request.call_id && t.expiresAt == null))
+          ? mapTool(c.messages, request.call_id, (t) => ({ ...t, expiresAt: request.expires_at }))
+          : c.messages,
+      }));
+    } else if (!current.running && !current.loading) {
+      // Asked for from somewhere else: load the conversation again so the card shows.
+      void loadConversation(request.conversation_id, true);
+    }
+  }
+}
+
+/** Tool calls waiting for an answer, on this page or anywhere else (for the navigation badge). */
+export function waitingCount(state: ChatState): number {
+  const ids = new Set(state.pending.map((p) => p.call_id));
+  for (const c of Object.values(state.convs)) {
+    for (const m of c.messages) for (const t of m.tools) if (t.state === 'waiting') ids.add(t.id);
+  }
+  return ids.size;
+}
+
+export function conversationWaiting(state: ChatState, id: string): boolean {
+  if (state.pending.some((p) => p.conversation_id === id)) return true;
+  return Boolean(state.convs[id]?.messages.some((m) => m.tools.some((t) => t.state === 'waiting')));
 }

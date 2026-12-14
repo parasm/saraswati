@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChatScreen } from './chat/ChatScreen';
-import { chatStore, waitingCount } from './chat/chatStore';
+import { chatStore, refreshPending, waitingCount } from './chat/chatStore';
 import { checkHealth, getToken, onAuthChange, setToken } from './lib/api';
 import {
   appStore,
@@ -159,6 +159,15 @@ function Shell() {
   useEffect(() => {
     void loadUi().catch(() => undefined);
     void refreshModels();
+  }, []);
+
+  // Approval requests can come from a turn started on another page or device.
+  useEffect(() => {
+    void refreshPending();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshPending();
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {

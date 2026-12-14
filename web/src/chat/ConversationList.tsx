@@ -6,7 +6,7 @@ import { useStore } from '../lib/store';
 import type { Conversation } from '../lib/types';
 import { IconEdit, IconPlus, IconSearch, IconTrash, IconX } from '../ui/icons';
 import { ConfirmDialog, ErrorBanner, Skeleton, toast } from '../ui/primitives';
-import { chatStore, deleteConversation, refreshList, renameConversation } from './chatStore';
+import { chatStore, conversationWaiting, deleteConversation, refreshList, renameConversation } from './chatStore';
 
 export function ConversationList(props: {
   activeId: string | null;
@@ -18,6 +18,7 @@ export function ConversationList(props: {
   const loaded = useStore(chatStore, (s) => s.listLoaded);
   const error = useStore(chatStore, (s) => s.listError);
   const convs = useStore(chatStore, (s) => s.convs);
+  const pending = useStore(chatStore, (s) => s.pending);
   const [query, setQuery] = useState(chatStore.get().search);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
@@ -121,7 +122,7 @@ export function ConversationList(props: {
                 item={item}
                 active={item.id === props.activeId}
                 busy={Boolean(convs[item.id]?.running || convs[item.id]?.remoteRunning)}
-                waiting={Boolean(convs[item.id]?.messages.some((m) => m.tools.some((t) => t.state === 'waiting')))}
+                waiting={conversationWaiting({ ...chatStore.get(), convs, pending }, item.id)}
                 renaming={renaming === item.id}
                 onOpen={() => props.onOpen(item.id)}
                 onRename={() => setRenaming(item.id)}

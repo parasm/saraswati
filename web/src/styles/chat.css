@@ -1357,3 +1357,9 @@
   overflow-wrap: break-word;
   word-break: normal;
 }
+
+.toolcard-countdown {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--t-small);
+}

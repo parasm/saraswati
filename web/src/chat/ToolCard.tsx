@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { prettyJson } from '../lib/format';
 import { IconAlert, IconCheck, IconChevronRight, IconLock, IconShield, IconTools, IconX } from '../ui/icons';
 import { useStore } from '../lib/store';
@@ -30,6 +30,23 @@ function sentence(text: string): string {
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
 
+/** Seconds left before an unanswered request counts as "deny", ticking once a second. */
+function useSecondsLeft(expiresAt: number | undefined, active: boolean): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active || expiresAt == null) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active, expiresAt]);
+  if (!active || expiresAt == null) return null;
+  return Math.max(0, Math.ceil((expiresAt - now) / 1000));
+}
+
+function clockLeft(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 function stateLabel(tool: ToolView): string {
   switch (tool.state) {
     case 'waiting':
@@ -56,6 +73,9 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
   const hasArguments = tool.arguments !== undefined;
   const showBody = waiting || open;
   const result = (tool.content ?? '').trimEnd();
+  const secondsLeft = useSecondsLeft(tool.expiresAt, waiting);
+  // For a Sauron action the server keeps "always" to that one action, not the whole tool.
+  const oneAction = tool.name === 'sauron__run_action';
 
   const answer = (allow: boolean, always: boolean) => void answerApproval(conversationId, tool.id, allow, always);
 
@@ -186,9 +206,9 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
                     disabled={tool.answering}
                     onClick={() => answer(true, true)}
                     data-testid="tool-always"
-                    title={`Allow now, and stop asking for ${tool.name}`}
+                    title={oneAction ? 'Allow now, and stop asking for this one action' : `Allow now, and stop asking for ${tool.name}`}
                   >
-                    Always allow {tool.name}
+                    {oneAction ? 'Always allow this action' : `Always allow ${tool.name}`}
                   </button>
                 ) : (
                   <span className="hint" data-testid="tool-always-unavailable">
@@ -196,6 +216,11 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
                   </span>
                 )}
                 {tool.answering && <span className="spinner" />}
+                {secondsLeft != null && !tool.answering && (
+                  <span className="toolcard-countdown num" data-testid="tool-countdown" title="An unanswered request counts as deny">
+                    {secondsLeft > 0 ? `Denied if unanswered in ${clockLeft(secondsLeft)}` : 'Timing out'}
+                  </span>
+                )}
               </div>
               {tool.answerError && (
                 <p className="toolcard-reason" role="alert">

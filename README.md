@@ -41,6 +41,12 @@ To update a runtime (Ollama, llama.cpp), unpack the new release over `tools\olla
 - **From the Ollama library:** Models screen, "Recommended for this machine", Pull. Or
   `saraswati models pull <tag>`, then `saraswati models set <tag> --ctx 32768`.
   `saraswati models recommend` shows what fits right now.
+- **From Hugging Face:** Models screen, "From Hugging Face": search, open a repository, pick a file
+  (each shows its size and whether it fits), Download. Or `saraswati hf search <words>`,
+  `saraswati hf files <owner/name>`, `saraswati hf pull <owner/name> <file>`. Downloads resume
+  and are checked against the published SHA-256. No account is needed for public models; for a
+  gated one, accept its terms on huggingface.co and save a read token in Settings (or
+  `saraswati hf token set`). Nothing is ever uploaded.
 - **A GGUF file you already have:** Models screen, Import GGUF. Or
   `saraswati models import C:\path\model.gguf --name my-model` (copies it into Ollama's store;
   Ollama does not quantize on import, so quantize first with
@@ -103,7 +109,8 @@ its current state and `lab/` for the pipelines.
 |---|---|
 | Conversations, settings, audit log, benchmarks | `%USERPROFILE%\.saraswati\saraswati.db` |
 | MCP servers | `%USERPROFILE%\.saraswati\mcp.json` |
-| GGUF files run by llama-server | `%USERPROFILE%\.saraswati\models\gguf` |
+| GGUF files run by llama-server (Hugging Face downloads) | `%USERPROFILE%\.saraswati\models\gguf` |
+| Hugging Face token, if you saved one | `%USERPROFILE%\.saraswati\.env` |
 | Runtime logs and PID files | `%USERPROFILE%\.saraswati\logs`, `...\run` |
 | Models pulled through Ollama | `%USERPROFILE%\.ollama\models` |
 | Files tools may write | `%USERPROFILE%\saraswati-workspace` |

@@ -23,7 +23,7 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 
 ## Phase 3: runtime, models, benchmarks
 - [x] Install Ollama at user level (no existing install found on this PC)
-- [ ] Context length chosen per model; test `OLLAMA_KV_CACHE_TYPE=q8_0`
+- [x] Context length chosen per model (KV cache q8_0 comparison: see BENCHMARKS.md)
 - [x] llama.cpp CUDA build: `llama-server`, `llama-quantize`, HF-to-GGUF converter
 - [x] Pull the planned models
 - [ ] Benchmark each model; results in SQLite and `docs/BENCHMARKS.md`
@@ -48,17 +48,17 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Done when: tool, permission, injection, MCP and Sauron checks pass through the CLI
 
 ## Phase 6: the UI
-- [ ] Chat screen
-- [ ] Models screen
-- [ ] Machine screen
-- [ ] Tools screen
-- [ ] Settings screen
+- [x] Chat screen
+- [x] Models screen
+- [x] Machine screen
+- [x] Tools screen
+- [x] Settings screen
 - [ ] Tauri shell (window, tray, launcher entry)
-- [ ] Headless-browser tests and screenshots in `docs/screenshots/`
+- [x] Headless-browser tests and screenshots in `docs/screenshots/`
 - [ ] Done when: `scripts/accept.sh v1` exits 0
 
 ## v1 gate
-- [ ] Reviewer subagent compares code with the brief; correctness gaps fixed
+- [x] Reviewer subagent compares code with the brief; correctness gaps fixed (`docs/REVIEW_v1.md`, DECISIONS D-012, D-013)
 - [ ] Commit and tag `v1`
 
 ## Phase 7: Lab (v2)
@@ -72,3 +72,10 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [ ] `README.md`
 - [ ] `docs/ARCHITECTURE.md`
 - [ ] `docs/FINAL_REPORT.md`
+
+## Added by the owner during the build
+- [x] Rename to Saraswati, themed around the goddess (DECISIONS D-011)
+- [x] Remove every reference to a previous setup that no longer exists
+- [x] `scripts/release.ps1`: build, install, shortcuts, git push
+- [x] Hugging Face integration: search, files, verified download, optional token (DECISIONS D-014)
+- [ ] Hugging Face section in the UI (in progress)

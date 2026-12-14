@@ -293,7 +293,7 @@ export function PresetPicker(props: {
 
 const SET_NOTES: Record<string, string> = {
   files: 'Read, list and search the allowed folders; write in the workspace (asks first).',
-  shell: 'Run PowerShell commands in the workspace (asks first).',
+  shell: 'Start one program from your allowed list, with plain arguments, in the workspace (asks first).',
   web: 'Fetch public web pages and open links or apps (asks first).',
   system: 'Report GPU memory, RAM and loaded models.',
 };

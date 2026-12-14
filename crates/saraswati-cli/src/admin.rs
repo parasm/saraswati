@@ -246,6 +246,10 @@ pub async fn models(app: Arc<Saraswati>, command: ModelsCommand) -> Result<i32> 
                     }
                 }
             }
+            // A llama.cpp model is unloaded by stopping the llama-server Saraswati started for it.
+            if saraswati_core::runtime::stop("llamacpp", "llama-server") {
+                println!("stopped llama-server");
+            }
             Ok(0)
         }
     }
