@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { useFocusRequest } from '../lib/app';
 import { dataUrl } from '../lib/format';
-import { IconImage, IconSend, IconStop, IconX } from '../ui/icons';
+import { IconChevron, IconImage, IconSend, IconStop, IconX } from '../ui/icons';
 import { toast } from '../ui/primitives';
 
 const MAX_IMAGES = 4;
@@ -28,6 +28,9 @@ export function Composer(props: {
   disabledReason: string | null;
   onSend: (text: string, images: string[]) => void;
   onStop: () => void;
+  /** The reader has scrolled up: offer a way back to the newest message. */
+  showJump: boolean;
+  onJump: () => void;
 }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -202,6 +205,20 @@ export function Composer(props: {
             }
           }}
         />
+        {props.showJump && (
+          // Kept in the message box rather than floating over the conversation, so it never
+          // covers a line of text, at any interface size.
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon composer-jump"
+            aria-label="Jump to the latest message"
+            title="Jump to the latest message"
+            data-testid="jump-latest"
+            onClick={props.onJump}
+          >
+            <IconChevron />
+          </button>
+        )}
         {props.running ? (
           <button
             type="button"

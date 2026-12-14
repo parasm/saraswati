@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { appStore, findModel, focusWanted, navigate, refreshModels, requestFocus, useLive, type Layout } from '../lib/app';
 import { describeError } from '../lib/api';
 import { tokens } from '../lib/format';
 import { useStore } from '../lib/store';
-import { IconChevron, IconMenu, IconPlus, LotusMark, Strings } from '../ui/icons';
+import { IconMenu, IconPlus, LotusMark, Strings } from '../ui/icons';
 import { Banner, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
@@ -53,6 +53,8 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
   const models = useStore(appStore, (s) => s.models);
   const modelsError = useStore(appStore, (s) => s.modelsError);
   const [drawer, setDrawer] = useState(false);
+  const [away, setAway] = useState(false);
+  const jump = useRef<(() => void) | null>(null);
   const compact = layout === 'compact';
   useLive(6000);
 
@@ -224,6 +226,8 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
           conv={conv}
           onEdit={onEdit}
           onRegenerate={onRegenerate}
+          onAway={setAway}
+          jump={jump}
           emptyState={
             <EmptyState
               modelName={modelName}
@@ -293,6 +297,8 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
               vision={Boolean(model?.vision)}
               disabledReason={disabledReason}
               onSend={send}
+              showJump={away}
+              onJump={() => jump.current?.()}
               onStop={() => void stopTurn(activeId)}
             />
           </div>
@@ -310,12 +316,29 @@ function ThreadBody(props: {
   onEdit: (seq: number, text: string, images: string[]) => void;
   onRegenerate: () => void;
   emptyState: ReactNode;
+  /** Told when the reader has scrolled well away from the newest message. */
+  onAway: (away: boolean) => void;
+  jump: RefObject<(() => void) | null>;
 }) {
   const { conv, conversationId } = props;
   const models = useStore(appStore, (s) => s.models);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const [away, setAway] = useState(false);
+  const { onAway, jump } = props;
+
+  // The composer holds the "jump to latest" button; this is what it calls.
+  useEffect(() => {
+    jump.current = () => {
+      const el = scroller.current;
+      if (!el) return;
+      stick.current = true;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    };
+    return () => {
+      jump.current = null;
+      onAway(false);
+    };
+  }, [jump, onAway]);
 
   const messages = conv?.messages ?? [];
   const last = messages[messages.length - 1];
@@ -332,7 +355,7 @@ function ThreadBody(props: {
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
     stick.current = distance < 48;
-    setAway(distance > 240);
+    onAway(distance > 240);
   };
 
   const isDraft = conversationId === DRAFT_ID;
@@ -386,23 +409,6 @@ function ThreadBody(props: {
           <Waiting model={conv.liveModel} since={conv.startedAt} firstStep={!last || last.role === 'user'} />
         )}
       </div>
-      {away && (
-        <button
-          type="button"
-          className="btn btn-icon jump"
-          aria-label="Jump to the latest message"
-          title="Jump to the latest message"
-          onClick={() => {
-            const el = scroller.current;
-            if (el) {
-              stick.current = true;
-              el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-            }
-          }}
-        >
-          <IconChevron />
-        </button>
-      )}
     </div>
   );
 }

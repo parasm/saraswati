@@ -3,7 +3,7 @@
 #
 #   scripts/accept.sh v1            checks 1-13
 #   scripts/accept.sh all           checks 1-16, plus the extra checks
-#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face)
+#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network)
 #   scripts/accept.sh <name>...     only the named checks (for example: build probe)
 #
 # One line per check: PASS, FAIL or SKIP with a reason. Exit status is non-zero if any check
@@ -482,6 +482,46 @@ check_hf() {
   MSG="search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation"
 }
 
+check_lan() {
+  local port=7796 lan listening link code
+  new_env lan || return 1
+  lan="$(saraswati config lan status | sed -n 's/.*address on the network: \([0-9.]*\).*/\1/p' | tr -d '\r')"
+  [ -n "$lan" ] || { MSG="this computer has no private network address, so local-network access cannot be checked"; return 1; }
+  # Off by default: with the switch off, nothing listens on the network address.
+  start_server "$port" || { stop_server; MSG="the server did not start"; return 1; }
+  code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$lan:$port/api/health")"
+  stop_server
+  [ "$code" = "000" ] || { MSG="with local-network access off, the server still answered on $lan (HTTP $code)"; return 1; }
+  # Switched on: it listens on the loopback and the one network address, and nowhere else.
+  saraswati config lan on >/dev/null
+  start_server "$port" || { stop_server; MSG="the server did not start with local-network access on"; return 1; }
+  [ "$(curl -s -m 5 "http://$lan:$port/api/health" | jq_js 'd.name')" = "saraswati" ] \
+    || { stop_server; MSG="the server does not answer on $lan:$port with local-network access on"; return 1; }
+  if command -v powershell >/dev/null 2>&1; then
+    listening="$(powershell -NoProfile -Command "(Get-NetTCPConnection -LocalPort $port -State Listen | Select-Object -ExpandProperty LocalAddress | Sort-Object) -join ','" | tr -d '\r')"
+  else
+    listening="$(ss -ltnH "sport = :$port" | awk '{print $4}' | sed 's/:[0-9]*$//' | sort | paste -sd, -)"
+  fi
+  echo "listening on: $listening"
+  case "$listening" in
+    *0.0.0.0*|*::*|*\**) stop_server; MSG="the server is listening on every interface ($listening)"; return 1 ;;
+  esac
+  [ "$listening" = "127.0.0.1,$lan" ] || [ "$listening" = "$lan,127.0.0.1" ] \
+    || { stop_server; MSG="unexpected listening addresses: $listening"; return 1; }
+  # The token is still required there, and a request for any other host name is refused.
+  [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://$lan:$port/api/status")" = "401" ] \
+    || { stop_server; MSG="the network address answered without a token"; return 1; }
+  [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "http://$lan:$port/api/status")" = "200" ] \
+    || { stop_server; MSG="the network address refused a correct token"; return 1; }
+  [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Host: evil.example:$port" -H "Authorization: Bearer $TOKEN" "http://$lan:$port/api/status")" = "403" ] \
+    || { stop_server; MSG="a request for another host name was not refused"; return 1; }
+  link="$(curl -s -m 5 -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$port/api/remote/link")"
+  stop_server
+  [ "$(printf '%s' "$link" | jq_js "d.lan_listening === true && d.lan.startsWith('http://$lan:$port/#token=') && d.lan_qr_svg.includes('<svg')")" = "true" ] \
+    || { MSG="the link for other devices or its QR code is missing"; return 1; }
+  MSG="off by default; when on it listens on 127.0.0.1 and $lan only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)"
+}
+
 check_finetune_smoke() { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_heretic_smoke()  { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
@@ -491,7 +531,7 @@ check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 V1_CHECKS="build probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench ui"
 V2_CHECKS="finetune-smoke heretic-smoke import"
 # Not in the brief: features the owner added later. Run with `extra`, or as part of `all`.
-EXTRA_CHECKS="hf"
+EXTRA_CHECKS="hf lan"
 ALL_CHECKS="$V1_CHECKS $V2_CHECKS $EXTRA_CHECKS"
 
 number_of() {

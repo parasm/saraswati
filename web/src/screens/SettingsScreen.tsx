@@ -3,7 +3,7 @@ import { forgetPresets } from '../chat/Pickers';
 import { api, describeError, setToken } from '../lib/api';
 import { appStore, refreshStatus, setUi } from '../lib/app';
 import { useStore } from '../lib/store';
-import type { Preset, ProviderConfig, SettingsResponse } from '../lib/types';
+import type { HfTokenStatus, Preset, ProviderConfig, SettingsResponse } from '../lib/types';
 import { IconMoon, IconPlus, IconSun, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, CopyButton, ErrorBanner, SkeletonRows, Switch, toast, useLoad } from '../ui/primitives';
 
@@ -115,6 +115,10 @@ export function SettingsScreen() {
               onSave={(ollama) => save({ ollama }, 'Ollama settings saved.')}
             />
           )}
+        </Group>
+
+        <Group title="Hugging Face" note="Download only">
+          <HuggingFaceToken />
         </Group>
 
         <Group title="System prompt presets" note="Offered in each conversation">
@@ -423,6 +427,122 @@ function OllamaRuntimeForm(props: {
         </button>
         <span className="hint">Ollama has to be restarted for these to apply.</span>
       </div>
+    </>
+  );
+}
+
+// --- Hugging Face token ------------------------------------------------------------------------------
+
+function HuggingFaceToken() {
+  const status = useLoad<HfTokenStatus>(() => api<HfTokenStatus>('/hf/token'));
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const current = status.data;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      status.set(await api<HfTokenStatus>('/hf/token', { method: 'PUT', body: { token: value.trim() } }));
+      setValue('');
+      toast('Hugging Face token saved.');
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const after = await api<HfTokenStatus>('/hf/token', { method: 'DELETE' });
+      status.set(after);
+      if (after.set) {
+        setNote(
+          after.source === 'environment'
+            ? 'The saved token was removed. One is still set through the HF_TOKEN environment variable.'
+            : 'The saved token was removed. One is still set in the project folder\'s .env file.',
+        );
+      } else {
+        toast('Hugging Face token removed.');
+      }
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <p className="soft" style={{ lineHeight: 1.55 }}>
+        Public models need no account. A free read token is only needed for gated repositories, the ones that ask
+        you to accept terms first. Nothing is ever uploaded.
+      </p>
+      {status.error && <ErrorBanner message={`The token status could not be read. ${status.error}`} onRetry={() => void status.reload()} />}
+      <div className="row-wrap" data-testid="hf-token-status" data-set={current ? String(current.set) : 'unknown'}>
+        {!current && !status.error && <span className="spinner" />}
+        {current && (
+          <>
+            <span className={`dot ${current.set ? 'dot-ok' : ''}`} />
+            <span>
+              {!current.set
+                ? 'No token is saved.'
+                : current.source === 'environment'
+                  ? 'A token is set through the HF_TOKEN environment variable.'
+                  : 'A token is saved on this computer.'}
+            </span>
+            <span className="hint">It is never shown again and never sent anywhere but huggingface.co.</span>
+          </>
+        )}
+      </div>
+      <form
+        className="hf-token-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="field grow">
+          <label htmlFor="hf-token">{current?.set ? 'Replace the token' : 'Read token'}</label>
+          <input
+            id="hf-token"
+            type="password"
+            className="input mono"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="hf_..."
+            value={value}
+            data-testid="hf-token-input"
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy || !value.trim()} data-testid="hf-token-save">
+          {busy && <span className="spinner" />}
+          Save token
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !current?.set || current.source === 'environment'}
+          onClick={() => void remove()}
+          data-testid="hf-token-remove"
+        >
+          Remove
+        </button>
+      </form>
+      <p className="hint">
+        Make one at huggingface.co under Settings, Access Tokens, with the "Read" role.
+        {current?.source === 'environment' ? ' The one from the environment variable cannot be removed here.' : ''}
+      </p>
+      {error && <ErrorBanner message={`The token was not changed. ${error}`} />}
+      {note && <Banner kind="info">{note}</Banner>}
     </>
   );
 }

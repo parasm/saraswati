@@ -30,6 +30,17 @@ function summarize(report: MachineReport): string {
   return `${cpu}, and a ${shortGpu(gpu.name)} with ${gb(gpu.vram_total_bytes)} of its own. With nothing else using the card, models that need up to about ${Math.floor(usable)} GB run entirely on it.`;
 }
 
+/** Why the figures look larger than the label on the box, using this machine's own numbers. */
+function unitsExample(report: MachineReport | null): string {
+  const nominal = (bytes: number) => Math.round(bytes / 2 ** 30);
+  const vram = report?.gpus.find((g) => g.vram_total_bytes != null)?.vram_total_bytes;
+  const parts: string[] = [];
+  if (vram) parts.push(`a "${nominal(vram)} GB" graphics card reads ${gb(vram)}`);
+  if (report) parts.push(`${nominal(report.memory.total_bytes)} GB of memory reads ${gb(report.memory.total_bytes)}`);
+  if (!parts.length) return 'That is why a "16 GB" graphics card reads about 17 GB.';
+  return `That is why ${parts.join(' and ')}.`;
+}
+
 export function MachineScreen() {
   const report = useLoad<MachineReport>(() => api<MachineReport>('/machine'));
   const live = useStore(liveStore, (s) => s.live);
@@ -207,6 +218,10 @@ export function MachineScreen() {
             </h2>
             {report.data && <span className="section-note">Measured {dateTime(report.data.collected_at)}</span>}
           </div>
+          <p className="hint" data-testid="units-note">
+            Sizes here are decimal gigabytes (1 GB = 1,000,000,000 bytes), the unit model pages use for file sizes.{' '}
+            {unitsExample(report.data)}
+          </p>
           {report.error && <ErrorBanner message={`The hardware report could not be read. ${report.error}`} onRetry={() => void report.reload()} />}
           {!report.data && !report.error && (
             <div className="grid-2">

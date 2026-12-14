@@ -1,9 +1,11 @@
 # Saraswati web UI
 
-The interface of Saraswati: chat, models, machine, tools and settings. React, Vite and
+The interface of Saraswati: chat, models (installed, recommended, and downloads from Hugging
+Face), machine, tools and settings. React, Vite and
 TypeScript, with hand-written CSS. It talks only to the Saraswati server's HTTP API under
 `/api`; it has no backend of its own, and nothing in it is fetched from another host (fonts,
-styles and scripts are all bundled, to fit the server's Content-Security-Policy).
+styles and scripts are all bundled, to fit the server's Content-Security-Policy). Hugging Face
+is reached by the server, never by the page.
 
 ## Commands
 
@@ -57,6 +59,21 @@ The one browser the tests need is installed with `npx playwright install chromiu
 The binary path, the environment-variable prefix and the "is serving at" line are three constants
 at the top of `tests/backend.ts`.
 
+Which tests make a model generate (and so need the GPU to themselves): all of `ui.spec.ts`, the
+chat tests in `flows.spec.ts`, and the first test in `screenshots.spec.ts`. The rest do not, and
+can run while the GPU is busy:
+
+```
+npx playwright test --project=flows --grep "Hugging Face|without a model"
+npx playwright test --project=screenshots --grep "Hugging Face"
+```
+
+The Hugging Face tests search and list files on huggingface.co through the server. The one
+download they make is of a file that is already in the download folder
+(`unsloth/Qwen3.5-2B-GGUF`, `Qwen3.5-2B-Q4_K_M.gguf`), which the server answers with "already
+downloaded"; the test refuses to click unless the file is marked as downloaded, and blocks any
+other pull request.
+
 `tests/ui.spec.ts` checks: a reply streams in and ends with its stats line; a tool call waits for
 approval, runs when allowed and writes its file; a denied call shows as denied and writes
 nothing; switching the model changes who answers next; the Models screen shows fit badges,
@@ -80,13 +97,16 @@ src/
     chatStore.ts      conversations and running turns; lives outside React so a reply keeps
                       streaming while another screen is open
   screens/            Models, Machine, Tools, Settings, Lab
+    HuggingFace.tsx   search, file list, download form and progress (Models screen)
+    jobs.ts           downloads and benchmarks; they keep running when the screen is left
   ui/                 icons (hand-drawn SVG), buttons, popover, dialog, toasts, sparkline
   styles/             tokens.css (colours, type, spacing), base, shell, chat, screens
 tests/
   backend.ts          starts and stops the private test server
   ui.spec.ts          the five required checks
-  flows.spec.ts       wider checks (token screen, shortcuts, stop, edit, retry, settings, ...)
-  screenshots.spec.ts the screenshot run
+  flows.spec.ts       wider checks (token screen, shortcuts, stop, edit, retry, settings,
+                      Hugging Face, permissions, ...)
+  screenshots.spec.ts the screenshot run (two tests; the second needs no model)
 ```
 
 Things worth knowing:
@@ -103,6 +123,9 @@ Things worth knowing:
 - **Rendered markdown is safe by construction.** markdown-it runs with `html: false`, so HTML a
   model writes is shown as text; its link filter drops `javascript:` and similar addresses;
   images that are not inline `data:` images become plain links.
+- **Approvals.** A tool call that is waiting for an answer comes from the server's list
+  (`GET /api/approvals`, and `pending_approvals` on a conversation), so its card shows again after
+  a reload and for a turn started on another device. The page asks for that list every 4 seconds.
 - **Shortcuts.** `Ctrl+N` and `Ctrl+1..5` cannot be taken from a browser tab, so `Alt+N` and
   `Alt+1..5` do the same. In the desktop window both work.
 

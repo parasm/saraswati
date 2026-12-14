@@ -115,3 +115,25 @@ export function imageMime(base64: string): string {
 export function dataUrl(base64: string): string {
   return base64.startsWith('data:') ? base64 : `data:${imageMime(base64)};base64,${base64}`;
 }
+
+/** 839635 -> "840k", 1162011 -> "1.2M". */
+export function compact(count: number): string {
+  if (count >= 1e6) return `${(count / 1e6).toFixed(count >= 1e7 ? 0 : 1)}M`;
+  if (count >= 1e3) return `${(count / 1e3).toFixed(count >= 1e5 ? 0 : 1)}k`;
+  return String(count);
+}
+
+export function speed(bytesPerSec: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0) return '';
+  if (bytesPerSec >= 1e6) return `${(bytesPerSec / 1e6).toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bytesPerSec / 1e3))} kB/s`;
+}
+
+/** Time left for `remaining` bytes at `bytesPerSec`, in plain words. */
+export function eta(remaining: number, bytesPerSec: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0 || remaining <= 0) return '';
+  const seconds = remaining / bytesPerSec;
+  if (seconds < 60) return `about ${Math.max(1, Math.round(seconds))} s left`;
+  if (seconds < 3600) return `about ${Math.round(seconds / 60)} min left`;
+  return `about ${(seconds / 3600).toFixed(1)} h left`;
+}

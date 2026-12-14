@@ -93,6 +93,12 @@ pub enum ConfigCommand {
     ApprovalTimeout { seconds: u64 },
     /// Steps allowed per turn.
     MaxSteps { steps: u32 },
+    /// Let other devices on your local network (a phone on the same Wi-Fi) open the UI: on, off or status.
+    Lan {
+        /// `on`, `off` or `status`.
+        #[arg(default_value = "status")]
+        state: String,
+    },
     /// The programs `run_command` may start. Tools never get a shell; they start one of these.
     Programs {
         /// Add a program by name (repeatable). Adding an interpreter such as python lets a
@@ -426,6 +432,34 @@ pub fn config(app: &Saraswati, command: ConfigCommand) -> Result<i32> {
         ConfigCommand::MaxSteps { steps } => {
             app.settings.set_max_steps(steps)?;
             println!("steps per turn: {}", app.settings.max_steps()?);
+            Ok(0)
+        }
+        ConfigCommand::Lan { state } => {
+            let mut server = app.settings.server()?;
+            match state.as_str() {
+                "on" => server.lan_access = true,
+                "off" => server.lan_access = false,
+                "status" => {}
+                other => bail!("`{other}` is not on, off or status"),
+            }
+            app.settings.set_server(&server)?;
+            let address = saraswati_server::lan_address();
+            println!(
+                "local-network access: {}",
+                if server.lan_access { "on (takes effect the next time Saraswati starts)" } else { "off" }
+            );
+            match address {
+                Some(address) => println!(
+                    "this computer's address on the network: {address}  (other devices open http://{address}:{})",
+                    server.port
+                ),
+                None => println!("this computer has no private network address right now"),
+            }
+            if server.lan_access {
+                println!(
+                    "The token is still required: scan the code shown by `saraswati serve`, or in Settings."
+                );
+            }
             Ok(0)
         }
         ConfigCommand::Programs { add, remove, reset } => {

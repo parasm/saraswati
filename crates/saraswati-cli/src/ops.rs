@@ -628,10 +628,18 @@ pub struct ServeArgs {
     /// Print the address (with its token) and exit without serving.
     #[arg(long)]
     pub print_url: bool,
+    /// Also listen on this computer's local-network address for this run, so a phone on the
+    /// same Wi-Fi can open the UI. Save the choice with `saraswati config lan on`.
+    #[arg(long)]
+    pub lan: bool,
 }
 
 pub async fn serve(app: Arc<Saraswati>, args: ServeArgs) -> Result<i32> {
-    let options = saraswati_server::ServeOptions { port: args.port, web_dir: args.web_dir };
+    let options = saraswati_server::ServeOptions {
+        port: args.port,
+        web_dir: args.web_dir,
+        lan: if args.lan { Some(true) } else { None },
+    };
     let prepared = saraswati_server::prepare(app.clone(), &options).map_err(anyhow::Error::msg)?;
     if args.print_url {
         println!("{}", prepared.local_url);
@@ -658,6 +666,15 @@ pub async fn serve(app: Arc<Saraswati>, args: ServeArgs) -> Result<i32> {
     }
     println!("Saraswati is serving at {}", prepared.local_url);
     println!("Keep this address private: the part after # is the access token. Ctrl+C stops the server.");
+    if let Some(lan) = &prepared.lan_url {
+        println!("\nFrom a phone or laptop on the same network: {lan}");
+        if let Some(code) = saraswati_server::qr_terminal(lan) {
+            println!("Or scan this:\n{code}");
+        }
+        println!(
+            "If the other device cannot connect, Windows Firewall is blocking it: run scripts\\admin-lan.ps1 once from an elevated PowerShell."
+        );
+    }
     let _ = std::io::stdout().flush();
     if args.open {
         let url = prepared.local_url.clone();

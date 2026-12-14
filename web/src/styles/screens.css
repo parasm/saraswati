@@ -681,3 +681,227 @@
   color: var(--accent-text);
   text-decoration-color: currentColor;
 }
+
+/* --- Hugging Face ------------------------------------------------------------------------------ */
+
+.hf-search .input {
+  background: var(--surface);
+  padding-right: 2.25rem;
+}
+
+.hf-results {
+  overflow: hidden;
+}
+
+.hf-results-loading {
+  opacity: 0.6;
+}
+
+.hf-repo + .hf-repo {
+  border-top: 1px solid var(--line);
+}
+
+.hf-repo-open {
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+.hf-repo-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem var(--s-2);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem var(--s-4) 0.5rem var(--s-3);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hf-repo-head:hover {
+  background: var(--surface-2);
+}
+
+.hf-repo-id {
+  font-weight: 600;
+}
+
+.hf-repo-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+  font-size: var(--t-small);
+}
+
+.hf-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4) var(--s-4) 2.375rem;
+  min-width: 0;
+}
+
+:root[data-layout='compact'] .hf-files {
+  padding-left: var(--s-3);
+  padding-right: var(--s-3);
+}
+
+.hf-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem var(--s-4);
+  margin: 0;
+}
+
+:root[data-layout='compact'] .hf-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hf-facts dt {
+  color: var(--text-3);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hf-facts dd {
+  margin: 0.0625rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.hf-filelist {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+
+.hf-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.25rem var(--s-3);
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+
+.hf-file:last-child {
+  border-bottom: 0;
+}
+
+.hf-file-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem var(--s-2);
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.hf-file-size {
+  white-space: nowrap;
+}
+
+.hf-file-action {
+  min-width: 6.5rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hf-file-other {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.hf-file-why,
+.hf-file-wide {
+  grid-column: 1 / -1;
+}
+
+.hf-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin-top: 0.25rem;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg);
+}
+
+.hf-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--s-3) var(--s-4);
+}
+
+:root[data-layout='compact'] .hf-form-grid,
+:root[data-layout='medium'] .hf-form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hf-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4375rem;
+  min-width: 0;
+  font-size: var(--t-small);
+}
+
+.hf-file-wide .hf-progress {
+  margin-top: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg);
+}
+
+.hf-token-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.hf-token-form .field {
+  flex: 1 1 16rem;
+}
+
+.model-card:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+.model-card-flash {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-wash);
+  transition:
+    border-color var(--slow) var(--ease),
+    box-shadow var(--slow) var(--ease);
+}
+
+.action-marks {
+  margin-top: 0.125rem;
+  gap: 0.25rem 0.375rem;
+}
+
+.chip-remove {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.chip-remove:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}

@@ -1,10 +1,10 @@
 // Model downloads and benchmarks. They are kept outside the Models screen so that leaving the
 // screen does not cancel a download (closing the request is how a pull is cancelled).
 
-import { describeError, stream } from '../lib/api';
+import { ApiError, describeError, stream } from '../lib/api';
 import { refreshModels } from '../lib/app';
 import { createStore } from '../lib/store';
-import type { BenchEvent, PullEvent } from '../lib/types';
+import type { BenchEvent, HfPullEvent, PullEvent } from '../lib/types';
 
 export interface PullJob {
   status: string;
@@ -143,4 +143,133 @@ export async function startBench(name: string): Promise<void> {
 
 export function clearBench(name: string): void {
   setBench(name, null);
+}
+
+// --- Hugging Face downloads -----------------------------------------------------------------------
+
+export interface HfRequest {
+  repo: string;
+  file: string;
+  name?: string;
+  ctx?: number;
+  provider?: 'llamacpp' | 'ollama';
+}
+
+export interface HfJob {
+  repo: string;
+  file: string;
+  /** The name the model is registered under once the download is done. */
+  name: string | null;
+  /** `downloading`, `checking SHA-256`, `already downloaded`, `done`. */
+  status: string;
+  completed: number;
+  total: number;
+  bytesPerSec: number;
+  state: 'running' | 'done' | 'cancelled' | 'error';
+  error?: string;
+  /** The repository needs an accepted licence and a read token. */
+  needsToken?: boolean;
+}
+
+export const hfStore = createStore<Record<string, HfJob>>({});
+const hfControllers = new Map<string, AbortController>();
+
+export function hfKey(repo: string, file: string): string {
+  return `${repo}/${file}`;
+}
+
+function setHf(key: string, job: HfJob | null): void {
+  hfStore.set((jobs) => {
+    const next = { ...jobs };
+    if (job) next[key] = job;
+    else delete next[key];
+    return next;
+  });
+}
+
+/** Downloads one GGUF file and registers it as a model. Nothing is ever uploaded. */
+export async function startHfPull(request: HfRequest): Promise<void> {
+  const key = hfKey(request.repo, request.file);
+  if (hfStore.get()[key]?.state === 'running') return;
+  const controller = new AbortController();
+  hfControllers.set(key, controller);
+  const base: HfJob = {
+    repo: request.repo,
+    file: request.file,
+    name: request.name ?? null,
+    status: 'starting',
+    completed: 0,
+    total: 0,
+    bytesPerSec: 0,
+    state: 'running',
+  };
+  setHf(key, base);
+  let ended = false;
+  const current = () => hfStore.get()[key] ?? base;
+  try {
+    const body: Record<string, unknown> = { repo: request.repo, file: request.file };
+    if (request.name) body['name'] = request.name;
+    if (request.ctx) body['ctx'] = request.ctx;
+    if (request.provider) body['provider'] = request.provider;
+    await stream<HfPullEvent>(
+      '/hf/pull',
+      body,
+      (event) => {
+        if (event.type === 'progress') {
+          setHf(key, {
+            ...current(),
+            status: event.status,
+            completed: event.completed,
+            total: event.total,
+            bytesPerSec: event.bytes_per_sec,
+          });
+        } else if (event.type === 'done') {
+          ended = true;
+          setHf(key, { ...current(), state: 'done', status: 'done', name: event.name });
+        } else if (event.type === 'cancelled') {
+          ended = true;
+          setHf(key, { ...current(), state: 'cancelled' });
+        } else if (event.type === 'error') {
+          ended = true;
+          setHf(key, {
+            ...current(),
+            state: 'error',
+            error: event.message,
+            needsToken: /gated or private/i.test(event.message),
+          });
+        }
+      },
+      controller.signal,
+    );
+    if (!ended) {
+      setHf(key, {
+        ...current(),
+        state: 'error',
+        error: 'The download stream ended early. What arrived is kept; download again to resume.',
+      });
+    }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      setHf(key, { ...current(), state: 'cancelled' });
+    } else {
+      setHf(key, {
+        ...current(),
+        state: 'error',
+        error: describeError(error),
+        needsToken: error instanceof ApiError && error.status === 403,
+      });
+    }
+  } finally {
+    hfControllers.delete(key);
+    void refreshModels();
+  }
+}
+
+/** Closing the request cancels; the partial file is kept and the next attempt resumes. */
+export function cancelHfPull(key: string): void {
+  hfControllers.get(key)?.abort();
+}
+
+export function clearHfPull(key: string): void {
+  setHf(key, null);
 }

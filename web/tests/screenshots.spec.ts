@@ -165,3 +165,38 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await expect(page.getByTestId('token-screen')).toBeVisible();
   await shot('token');
 });
+
+// Needs no model: the Hugging Face section and its token card.
+test('screenshots of the Hugging Face screens', async ({ page, backend }) => {
+  test.setTimeout(180_000);
+  fs.mkdirSync(OUT, { recursive: true });
+  const shot = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, backend);
+
+  await page.getByTestId('nav-models').click();
+  await expect(page.getByTestId('recommended-model').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('hf-search').fill('qwen3.5 2b');
+  await page.getByTestId('hf-search').press('Enter');
+  const repo = page.locator('[data-testid="hf-repo"][data-repo="unsloth/Qwen3.5-2B-GGUF"]');
+  await repo.locator('.hf-repo-head').click({ timeout: 30_000 });
+  await expect(repo.getByTestId('hf-file').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('hf-section').scrollIntoViewIfNeeded();
+  await page.getByTestId('hf-section').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await shot('models-huggingface');
+
+  // The small form that a Download button opens.
+  const row = repo.locator('[data-testid="hf-file"][data-file="Qwen3.5-2B-Q4_K_M.gguf"]');
+  await row.getByTestId('hf-download').click();
+  await row.getByTestId('hf-form').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot('models-huggingface-download');
+
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('hf-token-status')).not.toHaveAttribute('data-set', 'unknown');
+  await page.getByTestId('hf-token-status').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot('settings-huggingface');
+});

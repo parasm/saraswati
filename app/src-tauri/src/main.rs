@@ -63,7 +63,7 @@ fn main() {
                 .ok()
                 .map(|dir| dir.join("web"))
                 .filter(|dir| dir.join("index.html").is_file());
-            let options = saraswati_server::ServeOptions { port: None, web_dir };
+            let options = saraswati_server::ServeOptions { port: None, web_dir, lan: None };
             let prepared = saraswati_server::prepare(saraswati.clone(), &options)?;
             let url = prepared.local_url.clone();
             let port = prepared.addresses.first().map(|a| a.port()).unwrap_or(saraswati_server::DEFAULT_PORT);

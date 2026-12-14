@@ -322,14 +322,6 @@
   gap: var(--s-2);
 }
 
-.jump {
-  position: sticky;
-  bottom: var(--s-3);
-  left: 50%;
-  transform: translateX(-50%);
-  box-shadow: var(--shadow);
-  border-radius: 2rem;
-}
 
 /* --- messages ---------------------------------------------------------------------------------- */
 
@@ -1338,19 +1330,7 @@
   margin-bottom: -1.5rem;
 }
 
-.jump {
-  width: 2.125rem;
-  min-height: 2.125rem;
-  border-radius: 50%;
-  background: var(--surface-2);
-}
 
-/* It floats over the end of the thread rather than adding to its height. */
-.jump {
-  display: flex;
-  margin-top: -2.125rem;
-  z-index: 2;
-}
 
 /* Table cells wrap between words; a table that is still too wide scrolls inside its box. */
 .md table {
@@ -1362,4 +1342,11 @@
   margin-left: auto;
   color: var(--text-3);
   font-size: var(--t-small);
+}
+
+.composer-jump {
+  flex: none;
+  border-radius: 50%;
+  color: var(--accent-text);
+  animation: pop var(--fast) var(--ease);
 }

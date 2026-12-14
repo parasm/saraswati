@@ -214,3 +214,33 @@ not installed).
 - **Verified here:** `saraswati hf pull unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf`
   downloaded 1.28 GB, matched the published SHA-256, registered `qwen3.5-2b-hf`, and the model
   answered through llama-server at about 205 to 230 tokens/s, including a tool call.
+
+## D-015: Local-network access, so a phone can open the UI (2026-12-14)
+
+- **Asked for by the owner:** reach the UI from a phone by opening a `192.168.x.x` address while
+  Saraswati runs on the desktop.
+- **Choice:** a second switch, "local network access", **off by default**. When on, the server
+  also listens on this PC's own private address (the one on the interface that carries the
+  default route; `192.168.1.170` today), on the same port. It still never listens on `0.0.0.0`.
+  The token is required exactly as on loopback, and requests are only accepted for the
+  loopback names, that address, and the PC's own name. Settings shows a QR code that carries
+  the address and token, so nothing has to be typed on the phone. CLI: `saraswati config lan
+  on|off|status`, or `saraswati serve --lan` for one run.
+- **This changes the brief**, which said remote access binds "the Tailscale interface only".
+  The owner asked for the local network explicitly; `BRIEF.md` was updated to say so. The
+  Tailscale switch is unchanged and separate.
+- **What it does not give you:** encryption. It is plain HTTP inside the home network, so
+  anyone already on that Wi-Fi who can capture traffic could read chats and the token. A
+  self-signed certificate would make every phone show a warning page, so it was not done.
+  Use the Tailscale switch (encrypted) for anything outside a network you trust.
+- **Windows Firewall:** Windows blocks incoming connections by default, and this PC's Wi-Fi is
+  marked "Public", where it blocks all of them. Changing the firewall needs admin rights, so
+  it is a script for the owner to run once from an elevated PowerShell:
+  `scripts\admin-lan.ps1` (one rule: TCP port 7777, from the local subnet only; `-Remove`
+  takes it out again). Saraswati never changes the firewall itself.
+- **Verified here:** acceptance check 18 (`accept.sh lan`): nothing listens on the network
+  address while the switch is off; with it on, the server listens on 127.0.0.1 and the LAN
+  address only, answers 401 without the token, 403 for another host name, and returns the QR
+  link. **Not verified:** an actual phone, because that needs the firewall rule.
+- **If the address changes** (the router hands out a new one), restart Saraswati and scan the
+  new code. Reserving the address for this PC in the router avoids that.

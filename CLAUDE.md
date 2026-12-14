@@ -34,6 +34,8 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - Server and UI: `saraswati serve` prints `http://127.0.0.1:7777/#token=...`. Web UI: `web/`
   (`npm run build`, `npm run test:ui`). Shell: `app/` (`npm run build`), a separate Cargo
   workspace with its own target folder.
+- Phone on the same Wi-Fi: `saraswati config lan on` (or `serve --lan`), firewall rule via
+  `scripts\admin-lan.ps1` (elevated, run by the owner). Hugging Face: `saraswati hf search|files|pull|token`.
 - One tool call through the permission layer, no model: `saraswati tool call <name> --args '<json>' --approve allow`.
 
 ## More gotchas

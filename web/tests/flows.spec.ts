@@ -1,6 +1,7 @@
 // Wider checks than ui.spec.ts: the everyday flows around the five required ones. Not part of
 // `npm run test:ui`; run with `npm run test:flows`.
 
+import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { FAST_MODEL } from './backend';
@@ -172,6 +173,7 @@ test.describe('Saraswati everyday flows', () => {
     const card = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
     await expect(card).toHaveAttribute('data-state', 'waiting', { timeout: 120_000 });
     await expect(page.getByTestId('nav-chat')).toContainText('1');
+    await expect(card.getByTestId('tool-countdown')).toHaveText(/Denied if unanswered in \d:\d\d/);
 
     await page.getByTestId('stop').click();
     await expect(page.getByTestId('send')).toBeVisible({ timeout: 30_000 });
@@ -265,6 +267,8 @@ test.describe('Saraswati everyday flows', () => {
     await page.reload();
     const again = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
     await expect(again).toHaveAttribute('data-state', 'waiting', { timeout: 30_000 });
+    await expect(again.getByTestId('tool-arguments')).toContainText('reload-test.txt');
+    await expect(again.getByTestId('tool-countdown')).toHaveText(/Denied if unanswered in \d:\d\d/);
     await again.getByTestId('tool-allow').click();
     await expect(again).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
     await waitForReply(page);
@@ -440,6 +444,15 @@ test.describe('Saraswati everyday flows', () => {
           expect(px, `${screen} at ${size.width}x${size.height} ${size.scale}%: ${where} overflows by ${px}px`).toBeLessThanOrEqual(1);
         }
       }
+      // Scrolled up, the way back is a button in the message box, not one floating over the text.
+      await page.getByTestId('thread').evaluate((el) => el.scrollTo(0, 0));
+      const jump = page.getByTestId('jump-latest');
+      if (await page.getByTestId('thread').evaluate((el) => el.scrollHeight - el.clientHeight > 260)) {
+        await expect(jump).toBeVisible();
+        expect(await jump.evaluate((el) => Boolean(el.closest('.composer')))).toBe(true);
+        await jump.click();
+        await expect(jump).toBeHidden();
+      }
       // Chat stays usable: the message box, Send and the model picker are on screen.
       await expect(page.getByTestId('composer')).toBeInViewport();
       await expect(page.getByTestId('send')).toBeInViewport();
@@ -538,5 +551,425 @@ test.describe('Saraswati everyday flows', () => {
     await card.getByTestId('tool-deny').click();
     await waitForReply(page);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+});
+
+// These talk to huggingface.co through the server and never make a model generate, so they can
+// run while the GPU is busy: `npx playwright test --project=flows --grep "Hugging Face"`.
+test.describe('Saraswati and Hugging Face', () => {
+  const REPO = 'unsloth/Qwen3.5-2B-GGUF';
+  // Already in the owner's download folder, so "downloading" it costs nothing.
+  const FILE = 'Qwen3.5-2B-Q4_K_M.gguf';
+
+  test('search lists GGUF repositories, on Enter and after a pause in typing', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await page.getByTestId('nav-models').click();
+    const section = page.getByTestId('hf-section');
+    await expect(section).toContainText('Nothing is ever uploaded');
+    await expect(section).toContainText('Find a model to download');
+
+    const box = page.getByTestId('hf-search');
+    await box.fill('qwen3.5 2b');
+    await box.press('Enter');
+    const rows = page.getByTestId('hf-repo');
+    await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+    const wanted = page.locator(`[data-testid="hf-repo"][data-repo="${REPO}"]`);
+    await expect(wanted).toBeVisible();
+    await expect(wanted).toContainText(/[\d.]+[kM]? downloads/);
+    await expect(wanted).toContainText(/[\d.]+[kM]? likes/);
+    await expect(wanted).toContainText('apache-2.0');
+
+    // Without Enter, the search runs by itself a moment after typing stops.
+    await box.fill('gemma 12b');
+    await expect(rows.first()).toContainText(/gemma/i, { timeout: 30_000 });
+
+    await box.fill('zzqq-no-such-model-xxyy-98765');
+    await box.press('Enter');
+    await expect(page.getByTestId('hf-empty')).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('a repository lists its files with size, quantisation and fit; projectors are not offered as models', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await page.getByTestId('nav-models').click();
+    await page.getByTestId('hf-search').fill('qwen3.5 2b');
+    await page.getByTestId('hf-search').press('Enter');
+    const repo = page.locator(`[data-testid="hf-repo"][data-repo="${REPO}"]`);
+    await repo.locator('.hf-repo-head').click({ timeout: 30_000 });
+
+    const files = repo.getByTestId('hf-files');
+    await expect(files).toBeVisible({ timeout: 30_000 });
+    await expect(files.getByTestId('hf-license')).toHaveText('apache-2.0');
+    await expect(files.getByTestId('hf-context')).toContainText('256k');
+
+    const rows = files.getByTestId('hf-file');
+    const count = await rows.count();
+    expect(count).toBeGreaterThanOrEqual(10);
+    await expect(rows.getByTestId('fit-badge')).toHaveCount(count);
+    await expect(rows.getByTestId('hf-download')).toHaveCount(count);
+    const row = files.locator(`[data-testid="hf-file"][data-file="${FILE}"]`);
+    await expect(row).toContainText('Q4_K_M');
+    await expect(row).toContainText('1.3 GB');
+    await expect(row.getByTestId('fit-badge')).toHaveText('fits on GPU');
+    await expect(row.getByTestId('hf-fit-explanation')).toContainText('GB needed');
+    await expect(row.getByTestId('hf-downloaded')).toBeVisible();
+
+    const others = files.getByTestId('hf-file-other');
+    expect(await others.count()).toBeGreaterThanOrEqual(1);
+    await expect(others.first()).toContainText('vision projector');
+    await expect(others.getByTestId('hf-download')).toHaveCount(0);
+    await expect(files).toContainText('models');
+  });
+
+  test('a file that is already downloaded is added as a model at once', async ({ page, backend }) => {
+    const pulls: { repo: string; file: string; name?: string; provider?: string }[] = [];
+    await page.route('**/api/hf/pull', async (route) => {
+      const body = route.request().postDataJSON() as (typeof pulls)[number];
+      pulls.push(body);
+      // Only this one file may ever be asked for: there is a download budget.
+      if (body.repo === REPO && body.file === FILE) await route.continue();
+      else await route.abort();
+    });
+
+    await openApp(page, backend);
+    await page.getByTestId('nav-models').click();
+    await page.getByTestId('hf-search').fill('qwen3.5 2b');
+    await page.getByTestId('hf-search').press('Enter');
+    const repo = page.locator(`[data-testid="hf-repo"][data-repo="${REPO}"]`);
+    await repo.locator('.hf-repo-head').click({ timeout: 30_000 });
+    const row = repo.locator(`[data-testid="hf-file"][data-file="${FILE}"]`);
+    // The file must already be on disk, or this would be a real 1.3 GB download.
+    await expect(row.getByTestId('hf-downloaded')).toBeVisible({ timeout: 30_000 });
+
+    await row.getByTestId('hf-download').click();
+    const form = row.getByTestId('hf-form');
+    await expect(form.getByTestId('hf-name')).toHaveValue('qwen3.5-2b-q4_k_m');
+    await expect(form.getByTestId('hf-provider')).toHaveValue('llamacpp');
+    await expect(form.getByTestId('hf-provider')).toContainText('llama.cpp (runs the file where it is)');
+    await expect(form.getByTestId('hf-provider')).toContainText("Ollama (copies it into Ollama's store)");
+    await form.getByTestId('hf-name').fill('bad name!');
+    await form.getByTestId('hf-start').click();
+    await expect(form.getByRole('alert')).toContainText('letters, digits');
+    await form.getByTestId('hf-name').fill('ui-test-2b');
+    await form.getByTestId('hf-ctx').fill('8192');
+    await form.getByTestId('hf-start').click();
+
+    const done = row.getByTestId('hf-done');
+    await expect(done).toBeVisible({ timeout: 60_000 });
+    await expect(done).toContainText('ui-test-2b');
+    expect(pulls).toEqual([{ repo: REPO, file: FILE, name: 'ui-test-2b', ctx: 8192, provider: 'llamacpp' }]);
+
+    await done.getByTestId('hf-show-installed').click();
+    const card = page.locator('[data-testid="installed-model"][data-model="ui-test-2b"]');
+    await expect(card).toBeInViewport();
+    await expect(card).toContainText('llamacpp');
+    await expect(card).toContainText('8k');
+    const models = await backend.api<{ installed: { name: string; provider: string; origin: string | null }[] }>('/models');
+    const stored = models.installed.find((m) => m.name === 'ui-test-2b');
+    expect(stored?.provider).toBe('llamacpp');
+    expect(stored?.origin).toBe(`huggingface:${REPO}/${FILE}`);
+    // It is offered in the chat picker like any other model.
+    await page.getByTestId('nav-chat').click();
+    await page.getByTestId('model-picker').click();
+    await expect(page.locator('[data-testid="model-option"][data-model="ui-test-2b"]')).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('a gated repository says so and points to Settings; the recommended llama.cpp entry has a Download button', async ({ page, backend }) => {
+    await page.route('**/api/hf/files?*', async (route) => {
+      if (route.request().url().includes('gated-example')) {
+        await route.fulfill({
+          status: 403,
+          json: {
+            error:
+              'acme/gated-example is a gated or private repository. Accept its terms on huggingface.co, then add a read token (Settings, or `saraswati hf token set`)',
+          },
+        });
+      } else await route.continue();
+    });
+    await page.route('**/api/hf/search?*', async (route) => {
+      await route.fulfill({
+        json: {
+          models: [
+            { id: 'acme/gated-example', downloads: 1234567, likes: 890, pipeline_tag: 'text-generation', tags: ['gguf'], gated: true, license: 'other', context_length: null, last_modified: null },
+          ],
+          token_set: false,
+        },
+      });
+    });
+    // Nothing in this test may start a download.
+    let pulled = 0;
+    await page.route('**/api/hf/pull', async (route) => {
+      pulled += 1;
+      await route.abort();
+    });
+
+    await openApp(page, backend);
+    await page.getByTestId('nav-models').click();
+    const recommended = page.getByTestId('recommended-model').filter({ has: page.getByTestId('hf-recommended-download') });
+    await expect(recommended.first()).toBeVisible({ timeout: 30_000 });
+    await expect(recommended.first()).toContainText('From Hugging Face');
+
+    await page.getByTestId('hf-search').fill('gated example');
+    await page.getByTestId('hf-search').press('Enter');
+    const repo = page.locator('[data-testid="hf-repo"][data-repo="acme/gated-example"]');
+    await expect(repo.getByTestId('hf-gated')).toBeVisible();
+    await expect(repo).toContainText('1.2M downloads');
+    await repo.locator('.hf-repo-head').click();
+    const error = repo.getByTestId('hf-files-error');
+    await expect(error).toContainText('gated or private repository');
+    await error.getByRole('button', { name: 'Open Settings' }).click();
+    await expect(page.getByTestId('settings-screen')).toBeVisible();
+    await expect(page.getByTestId('hf-token-status')).toBeVisible();
+    expect(pulled).toBe(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('settings: a Hugging Face token can be saved and removed, and is never shown', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await page.getByTestId('nav-settings').click();
+    const status = page.getByTestId('hf-token-status');
+    await expect(status).not.toHaveAttribute('data-set', 'unknown');
+    await expect(page.getByTestId('settings-screen')).toContainText('Nothing is ever uploaded');
+    const input = page.getByTestId('hf-token-input');
+    await expect(input).toHaveAttribute('type', 'password');
+
+    await input.fill('not-a-token');
+    await page.getByTestId('hf-token-save').click();
+    await expect(page.getByText('does not look like a Hugging Face token')).toBeVisible();
+
+    const before = await backend.api<{ set: boolean; source: string | null }>('/hf/token');
+    // If the owner already has a token in the environment or the project, leave it alone.
+    test.skip(before.set, 'a Hugging Face token is already set outside the test data folder');
+
+    const fake = `hf_${'A'.repeat(34)}`;
+    await input.fill(fake);
+    await page.getByTestId('hf-token-save').click();
+    await expect(status).toHaveAttribute('data-set', 'true');
+    await expect(status).toContainText('A token is saved on this computer');
+    await expect(input).toHaveValue('');
+    expect(await page.content()).not.toContain(fake);
+    expect(await backend.api('/hf/token')).toEqual({ set: true, source: 'file' });
+
+    await page.getByTestId('hf-token-remove').click();
+    await expect(status).toHaveAttribute('data-set', 'false');
+    await expect(status).toContainText('No token is saved');
+    expect(await backend.api('/hf/token')).toEqual({ set: false, source: null });
+  });
+});
+
+// Checks that need no model at all (the server's answers are real unless a comment says otherwise).
+test.describe('Saraswati without a model', () => {
+  test('the program list is saved by the server, which refuses a shell with its reason', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await page.getByTestId('nav-tools').click();
+    const programs = page.getByTestId('allowed-programs');
+    await expect(programs).toBeVisible();
+    await expect(programs).toContainText('git');
+    await expect(programs).toContainText('there is no shell');
+    await expect(programs).toContainText('interpreter such as python');
+    // Built-in tools that act on the computer ask every time.
+    await expect(page.locator('[data-testid="tool-row"][data-tool="run_command"]').getByTestId('always-allow-unavailable')).toBeVisible();
+    await expect(page.locator('[data-testid="tool-row"][data-tool="run_command"]').getByTestId('always-allow')).toHaveCount(0);
+
+    const add = async (name: string) => {
+      await programs.getByRole('textbox').fill(name);
+      await programs.getByRole('button', { name: 'Add' }).click();
+      await page.getByTestId('save-folders').click();
+    };
+    const stored = async () => (await backend.api<{ policy: { allowed_programs: string[] } }>('/tools')).policy.allowed_programs;
+
+    await add('robocopy');
+    await expect.poll(stored).toContain('robocopy');
+
+    await add('powershell');
+    const alert = page.getByTestId('folder-editor').getByRole('alert');
+    await expect(alert).toContainText('is a shell and can never be allowed');
+    expect(await stored()).not.toContain('powershell');
+  });
+
+  test('a waiting Sauron action offers "Always allow this action", with a countdown', async ({ page, backend }) => {
+    // No Sauron bridge is connected in the test data, so the server's answers for one
+    // conversation are written here in the shapes the server uses.
+    const id = 'mock-sauron-conversation';
+    const call = { id: 'call_mock_1', name: 'sauron__run_action', arguments: { id: 'sauron:reload' } };
+    const now = Date.now();
+    const pending = {
+      call_id: call.id,
+      conversation_id: id,
+      tool: call.name,
+      arguments: call.arguments,
+      reason: 'runs a Sauron action',
+      requested_at: now,
+      expires_at: now + 95_000,
+    };
+    const message = (seq: number, role: string, extra: object) => ({
+      id: `m${seq}`, conversation_id: id, seq, role, content: '', thinking: null, tool_calls: null, tool_call_id: null,
+      tool_name: null, images: null, model: null, stats: null, created_at: now, ...extra,
+    });
+    await page.route(`**/api/conversations/${id}`, (route) =>
+      route.fulfill({
+        json: {
+          conversation: { id, title: 'Reload the launcher', model: null, system_prompt: null, tool_set: 'mcp:sauron', created_at: now, updated_at: now },
+          messages: [
+            message(1, 'user', { content: 'Reload Sauron, please.' }),
+            message(2, 'assistant', { tool_calls: [call], model: 'qwen3.5:4b-q4_K_M' }),
+          ],
+          running: true,
+          pending_approvals: [pending],
+        },
+      }),
+    );
+    await page.route('**/api/approvals', (route) => route.fulfill({ json: { pending: [pending] } }));
+    const answers: unknown[] = [];
+    await page.route(`**/api/approvals/${call.id}`, async (route) => {
+      answers.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    });
+    const marks: unknown[] = [];
+    await page.route('**/api/policy/always-allow', async (route) => {
+      marks.push(route.request().postDataJSON());
+      await route.fulfill({ json: { always_allow: [] } });
+    });
+    await page.route('**/api/tools', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { tools: object[]; sets: string[] };
+      body.tools.push({
+        name: 'sauron__run_action', description: 'Run one Sauron action by its id.', parameters: { type: 'object' },
+        set: 'mcp:sauron', tier: 'ask', source: 'sauron', always_allow: false, always_allow_eligible: true,
+        always_allow_actions: ['sauron:reload'],
+      });
+      body.sets.push('mcp:sauron');
+      await route.fulfill({ response, json: body });
+    });
+
+    await openApp(page, backend);
+    // The request shows in the navigation before the conversation is even opened.
+    await expect(page.getByTestId('nav-chat')).toContainText('1');
+    await page.goto(`${backend.origin}/#/chat/${id}`);
+    const card = page.locator('[data-testid="tool-card"][data-tool="sauron__run_action"]');
+    await expect(card).toHaveAttribute('data-state', 'waiting');
+    await expect(card.getByTestId('tool-arguments')).toContainText('sauron:reload');
+    await expect(card.getByTestId('tool-countdown')).toHaveText(/Denied if unanswered in 1:\d\d/);
+    await expect(card.getByTestId('tool-always')).toHaveText('Always allow this action');
+    await card.getByTestId('tool-always').click();
+    await expect.poll(() => answers).toEqual([{ allow: true, always: true }]);
+
+    // On the Tools screen the action is listed under its tool and can be taken back.
+    await page.getByTestId('nav-tools').click();
+    const row = page.locator('[data-testid="tool-row"][data-tool="sauron__run_action"]');
+    await expect(row.getByTestId('always-allow-actions')).toContainText('sauron:reload');
+    await row.getByRole('button', { name: 'Stop always allowing sauron:reload' }).click();
+    await expect.poll(() => marks).toEqual([{ tool: 'sauron__run_action:sauron:reload', allow: false }]);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('a download shows progress and speed, the SHA-256 step, and can be cancelled and resumed', async ({ page, backend }, testInfo) => {
+    // A real download is not allowed here (there is a download budget), so the event stream of
+    // POST /api/hf/pull is played by a small local server, in the server's own event shapes.
+    const total = 2_000_000_000;
+    let calls = 0;
+    let closedEarly = false;
+    const bodies: string[] = [];
+    const fake = http.createServer((request, response) => {
+      let text = '';
+      request.on('data', (chunk: Buffer) => (text += chunk.toString()));
+      request.on('end', () => {
+        bodies.push(text);
+        const first = ++calls === 1;
+        response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        const send = (event: object) => response.write(`data: ${JSON.stringify(event)}\n\n`);
+        let completed = first ? 0 : 900_000_000;
+        const timer = setInterval(() => {
+          // The first attempt crawls so that it can be cancelled; the second finishes.
+          completed = Math.min(total, completed + (first ? 25_000_000 : 400_000_000));
+          send({ type: 'progress', file: 'tiny-Q4_K_M.gguf', status: 'downloading', completed, total, bytes_per_sec: 12_500_000 });
+          if (completed >= total) {
+            clearInterval(timer);
+            send({ type: 'progress', file: 'tiny-Q4_K_M.gguf', status: 'checking SHA-256', completed: total, total, bytes_per_sec: 0 });
+            setTimeout(() => {
+              send({ type: 'progress', file: 'tiny-Q4_K_M.gguf', status: 'done', completed: total, total, bytes_per_sec: 0 });
+              send({ type: 'done', name: 'tiny-test', path: 'C:/models/tiny-Q4_K_M.gguf' });
+              response.end();
+            }, 1500);
+          }
+        }, 200);
+        response.on('close', () => {
+          clearInterval(timer);
+          if (first) closedEarly = true;
+        });
+      });
+    });
+    await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
+    const port = (fake.address() as { port: number }).port;
+    try {
+      await page.route('**/api/hf/pull', (route) => route.continue({ url: `http://127.0.0.1:${port}/pull` }));
+      await page.route('**/api/hf/search?*', (route) =>
+        route.fulfill({
+          json: {
+            models: [{ id: 'acme/tiny-GGUF', downloads: 4321, likes: 12, pipeline_tag: 'text-generation', tags: ['gguf'], gated: false, license: 'mit', context_length: null, last_modified: null }],
+            token_set: false,
+          },
+        }),
+      );
+      const fit = { fit: 'gpu', label: 'fits on GPU', need_gb: 4.1, usable_vram_gb: 12.5, ctx: 16384, explanation: '4.1 GB needed at 16384 tokens of context, 12.5 GB usable' };
+      await page.route('**/api/hf/files?*', (route) =>
+        route.fulfill({
+          json: {
+            model: { id: 'acme/tiny-GGUF', downloads: 4321, likes: 12, pipeline_tag: 'text-generation', tags: ['gguf'], gated: false, license: 'mit', context_length: 32768, last_modified: '2026-11-02T10:00:00.000Z' },
+            files: [
+              { file: { path: 'tiny-Q4_K_M.gguf', size_bytes: total, sha256: 'ab'.repeat(32), quant: 'Q4_K_M', is_projector: false, split_part: false }, fit, downloaded: false },
+              { file: { path: 'tiny-00001-of-00002.gguf', size_bytes: total, sha256: null, quant: null, is_projector: false, split_part: true }, fit, downloaded: false },
+            ],
+            budget: { vram_total_gb: 17.1, vram_free_gb: 14, vram_budget_gb: 14.7, ram_total_gb: 33.4, ram_available_gb: 16 },
+            folder: 'C:\\Users\\you\\.saraswati\\models\\gguf\\acme__tiny-GGUF',
+          },
+        }),
+      );
+
+      await openApp(page, backend);
+      await page.getByTestId('nav-models').click();
+      await page.getByTestId('hf-search').fill('tiny');
+      await page.getByTestId('hf-search').press('Enter');
+      const repo = page.locator('[data-testid="hf-repo"][data-repo="acme/tiny-GGUF"]');
+      await repo.locator('.hf-repo-head').click();
+      await expect(repo.getByTestId('hf-file-other')).toContainText('part of a split model');
+      const row = repo.locator('[data-testid="hf-file"][data-file="tiny-Q4_K_M.gguf"]');
+      await row.getByTestId('hf-download').click();
+      await expect(row.getByTestId('hf-start')).toHaveText(/Download 2\.0 GB/);
+      await row.getByTestId('hf-name').fill('tiny-test');
+      await row.getByTestId('hf-start').click();
+
+      const progress = row.getByTestId('hf-progress');
+      await expect(progress).toContainText('Downloading');
+      await expect(progress).toContainText('of 2.0 GB');
+      await expect(progress).toContainText('12.5 MB/s');
+      await expect(progress).toContainText(/about \d+ min left/);
+      await expect(progress).toContainText(/\d+%/);
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath('hf-progress.png') });
+
+      await progress.getByTestId('hf-cancel').click();
+      await expect(row.getByTestId('hf-cancelled')).toContainText('downloading again resumes');
+      await expect.poll(() => closedEarly).toBe(true);
+
+      await row.getByRole('button', { name: 'Resume' }).click();
+      await expect(row.getByTestId('hf-progress')).toContainText('Checking the SHA-256', { timeout: 15_000 });
+      await expect(row.getByTestId('hf-done')).toContainText('tiny-test', { timeout: 15_000 });
+      expect(bodies.map((b) => JSON.parse(b))).toEqual([
+        { repo: 'acme/tiny-GGUF', file: 'tiny-Q4_K_M.gguf', name: 'tiny-test', ctx: 16384, provider: 'llamacpp' },
+        { repo: 'acme/tiny-GGUF', file: 'tiny-Q4_K_M.gguf', name: 'tiny-test', ctx: 16384, provider: 'llamacpp' },
+      ]);
+    } finally {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      fake.closeAllConnections();
+      await new Promise((resolve) => fake.close(resolve));
+    }
+  });
+
+  test('the Machine screen says which gigabytes it uses', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await page.getByTestId('nav-machine').click();
+    await expect(page.getByTestId('units-note')).toContainText('decimal gigabytes');
+    await expect(page.getByTestId('units-note')).toContainText('17.1 GB');
   });
 });

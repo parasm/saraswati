@@ -18,6 +18,21 @@ Built for one specific PC (Windows 10, RTX 5060 Ti 16 GB). What it can run, meas
 The app and `saraswati serve` are the same server; if one is already running, the other attaches
 to it.
 
+### From your phone (same Wi-Fi)
+
+1. Once, from an elevated PowerShell (right-click, "Run as administrator"):
+   `.\scripts\admin-lan.ps1`. It adds one Windows Firewall rule: port 7777, from your local
+   network only. `-Remove` takes it out.
+2. Switch on **Local network access** in Settings ("Use from your phone"), or run
+   `saraswati config lan on`, then restart Saraswati.
+3. Scan the QR code in Settings with the phone's camera. It opens
+   `http://192.168.x.x:7777` with the access token included. On the phone, "Add to Home
+   Screen" makes it a full-screen app.
+
+It is off by default, still needs the token, and only listens on this PC's own network
+address. It is plain HTTP inside your home network, so use it on a network you trust. If the
+router gives this PC a new address, restart Saraswati and scan again.
+
 The `saraswati` command is at `target\release\saraswati.exe` in this folder and, after a release,
 at `%LOCALAPPDATA%\Programs\Saraswati\saraswati.exe`. Check the setup any time with `saraswati doctor`.
 

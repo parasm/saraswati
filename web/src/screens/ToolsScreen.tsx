@@ -52,6 +52,16 @@ export function ToolsScreen() {
     }
   };
 
+  const removeAction = async (tool: ToolInfo, action: string) => {
+    try {
+      await api('/policy/always-allow', { body: { tool: `${tool.name}:${action}`, allow: false } });
+      forgetToolsCache();
+      await tools.reload();
+    } catch (error) {
+      toast(`Could not change the rule for ${action}. ${describeError(error)}`, 'bad');
+    }
+  };
+
   return (
     <div className="screen" data-testid="tools-screen">
       <div className="screen-inner">
@@ -99,6 +109,25 @@ export function ToolsScreen() {
                           </span>
                         </div>
                         <p className="soft">{tool.description}</p>
+                        {(tool.always_allow_actions ?? []).length > 0 && (
+                          <div className="row-wrap action-marks" data-testid="always-allow-actions">
+                            <span className="hint">Always allowed for:</span>
+                            {(tool.always_allow_actions ?? []).map((action) => (
+                              <span key={action} className="chip">
+                                <span className="mono">{action}</span>
+                                <button
+                                  type="button"
+                                  className="chip-remove"
+                                  aria-label={`Stop always allowing ${action}`}
+                                  title="Ask again for this action"
+                                  onClick={() => void removeAction(tool, action)}
+                                >
+                                  <IconX small />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       {tool.tier === 'ask' && tool.always_allow_eligible === false && (
                         <span className="hint toolrow-switch" data-testid="always-allow-unavailable">
@@ -244,7 +273,7 @@ function FolderEditor({ policy, onSaved }: { policy: Policy; onSaved: (policy: P
       {hasPrograms && (
         <PathList
           title="Programs run_command may start"
-          hint="Program names, such as git or python. A command that starts anything else is refused."
+          hint="run_command starts one of these programs with plain arguments; there is no shell, so pipes and redirection do not work. Adding an interpreter such as python or node lets a script do anything you can do on this computer, so add one only if you would hand a model that much."
           paths={programs}
           onChange={setPrograms}
           testId="allowed-programs"

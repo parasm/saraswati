@@ -64,7 +64,8 @@ controls, with literal arguments, and every argument must resolve inside the all
 Credentials, elevation, package and service managers, disk, boot and power commands,
 listeners, and Saraswati's own data are refused in code, not by asking the model nicely.
 MCP and Sauron tools are Ask-tier until one is marked "always allow". The server binds
-127.0.0.1 (plus the Tailscale address only if remote access is switched on), needs a token
+127.0.0.1, plus this PC's own local-network address and the Tailscale address only if their
+switches are on (both off by default; never every interface), needs a token
 on every API call, checks the `Host` header, and sends no CORS headers.
 
 ## State

@@ -6,7 +6,21 @@ import { useStore } from '../lib/store';
 import type { InstalledModel, Recommended } from '../lib/types';
 import { IconDownload, IconEye, IconGauge, IconRefresh, IconStar, IconTools, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
-import { cancelPull, clearBench, clearPull, jobsStore, startBench, startPull, type BenchJob, type PullJob } from './jobs';
+import { HfProgress, HuggingFaceSection } from './HuggingFace';
+import {
+  cancelPull,
+  clearBench,
+  clearHfPull,
+  clearPull,
+  hfKey,
+  hfStore,
+  jobsStore,
+  startBench,
+  startHfPull,
+  startPull,
+  type BenchJob,
+  type PullJob,
+} from './jobs';
 
 const ROLES = ['fast', 'daily', 'strong', 'vision', 'finetune-base'];
 const CONTEXTS = [8192, 16384, 32768, 65536];
@@ -99,6 +113,8 @@ export function ModelsScreen() {
           </div>
         </section>
 
+        <HuggingFaceSection />
+
         <ImportForm />
       </div>
     </div>
@@ -141,7 +157,7 @@ function InstalledCard({ model, loaded, bench }: { model: InstalledModel; loaded
   };
 
   return (
-    <article className="card model-card" data-testid="installed-model" data-model={model.name}>
+    <article className="card model-card" data-testid="installed-model" data-model={model.name} tabIndex={-1}>
       <div className="model-card-head">
         <div className="model-card-title">
           <h3 className="mono break">{model.name}</h3>
@@ -416,6 +432,15 @@ function RecommendedRow({ item, job }: { item: Recommended; job: PullJob | undef
   const running = job?.state === 'running';
   const share = job?.total && job.completed != null ? Math.min(100, (job.completed / job.total) * 100) : null;
   const viaOllama = entry.provider === 'ollama';
+  // llama.cpp entries name the Hugging Face file they come from.
+  const hf = !viaOllama && entry.hf_repo && entry.hf_file ? { repo: entry.hf_repo, file: entry.hf_file } : null;
+  const hfJobKey = hf ? hfKey(hf.repo, hf.file) : '';
+  const hfJob = useStore(hfStore, (s) => (hfJobKey ? s[hfJobKey] : undefined));
+  const startHf = () => {
+    if (!hf) return;
+    clearHfPull(hfJobKey);
+    void startHfPull({ repo: hf.repo, file: hf.file, name: entry.name, ctx: entry.default_ctx, provider: 'llamacpp' });
+  };
 
   return (
     <article className="card rec" data-testid="recommended-model" data-model={entry.name}>
@@ -455,11 +480,29 @@ function RecommendedRow({ item, job }: { item: Recommended; job: PullJob | undef
       </div>
 
       <div className="rec-side">
-        {!viaOllama ? (
-          <p className="hint">
-            Runs under llama-server. Download <span className="mono break">{entry.hf_file}</span> from{' '}
-            <span className="mono break">{entry.hf_repo}</span> on Hugging Face, then import it below.
-          </p>
+        {hf ? (
+          <div className="stack">
+            {hfJob ? (
+              <HfProgress job={hfJob} jobKey={hfJobKey} onRetry={startHf} />
+            ) : item.installed ? (
+              <span className="hint">Already on this computer.</span>
+            ) : (
+              <button
+                type="button"
+                className={`btn ${fit.fit === 'wont_fit' ? '' : 'btn-primary'}`}
+                onClick={startHf}
+                data-testid="hf-recommended-download"
+              >
+                <IconDownload small />
+                Download
+              </button>
+            )}
+            <span className="hint">
+              From Hugging Face: <span className="mono break">{hf.repo}</span>. Runs with llama.cpp.
+            </span>
+          </div>
+        ) : !viaOllama ? (
+          <p className="hint">This entry runs with llama.cpp but names no file to download. Import its GGUF below.</p>
         ) : running ? (
           <div className="stack" data-testid="pull-progress">
             <div className="row">

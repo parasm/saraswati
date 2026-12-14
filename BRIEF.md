@@ -84,7 +84,7 @@ saraswati/
 Why this shape:
 
 - **Everything important lives in `saraswati-core` and is reachable from the CLI and the HTTP API.** A GUI can't be fully verified without a screen; a server and a CLI can. This is what makes a one-pass build checkable.
-- **One UI, two ways in.** `saraswati-server` serves the web UI on `127.0.0.1`, and the Tauri app is a thin native shell around it. I may reach this PC from a laptop over Tailscale (not installed yet), so the same UI must also work in a browser. Remote access is off by default. If I turn it on, bind to the Tailscale interface only, require a token, and never listen on `0.0.0.0`.
+- **One UI, two ways in.** `saraswati-server` serves the web UI on `127.0.0.1`, and the Tauri app is a thin native shell around it. I may reach this PC from a laptop over Tailscale (not installed yet), so the same UI must also work in a browser. Access from other devices is off by default and has two separate switches: my local network (bind this PC's own private address, so my phone on the same Wi-Fi can open it) and Tailscale (bind the Tailscale interface). Either way require a token, and never listen on `0.0.0.0`.
 - **Runtime-agnostic providers.** One trait over streaming chat with tool calls. Adapters: Ollama (native API, including pulls, loaded-model state and context settings), llama.cpp's `llama-server`, and any OpenAI-compatible URL. Custom GGUFs, fine-tunes and other servers then plug in without changes above the adapter.
 - **Rust for all logic, web tech only for rendering.** Chat needs streaming markdown, code highlighting and tables, which the web stack does well. Use React, Vite and TypeScript unless you record a reason to choose otherwise. Bundle every asset: no CDNs.
 

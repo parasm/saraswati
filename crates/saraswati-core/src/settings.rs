@@ -46,6 +46,10 @@ pub struct ServerSettings {
     /// Off by default. When on, the server also binds the Tailscale interface (never 0.0.0.0).
     #[serde(default)]
     pub remote_access: bool,
+    /// Off by default. When on, the server also binds this computer's own address on the local
+    /// network (for example 192.168.1.20), so a phone on the same Wi-Fi can open the UI.
+    #[serde(default)]
+    pub lan_access: bool,
     /// Bearer token every API call must carry. Generated on first run.
     pub token: String,
 }
@@ -140,7 +144,8 @@ impl Settings {
         if let Some(server) = self.store.get_setting::<ServerSettings>("server")? {
             return Ok(server);
         }
-        let server = ServerSettings { port: 7777, remote_access: false, token: new_token() };
+        let server =
+            ServerSettings { port: 7777, remote_access: false, lan_access: false, token: new_token() };
         self.store.set_setting("server", &server)?;
         Ok(server)
     }
@@ -212,6 +217,7 @@ mod tests {
         let first = settings.server().unwrap();
         assert_eq!(first.token.len(), 64);
         assert!(!first.remote_access, "remote access is off by default");
+        assert!(!first.lan_access, "local-network access is off by default");
         assert_eq!(settings.server().unwrap().token, first.token, "the token is stable once made");
 
         settings.set_default_model("small:latest").unwrap();

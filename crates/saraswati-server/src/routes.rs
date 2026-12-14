@@ -103,6 +103,7 @@ pub fn router(state: AppState) -> Router {
         .route("/mcp", get(mcp_status).put(set_mcp))
         .route("/mcp/reload", post(mcp_reload))
         .route("/settings", get(get_settings).put(set_settings))
+        .route("/remote/link", get(remote_link))
         .route("/hf/search", get(hf_search))
         .route("/hf/files", get(hf_files))
         .route("/hf/pull", post(hf_pull))
@@ -1175,7 +1176,15 @@ async fn get_settings(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let policy = app.settings.policy()?;
     Ok(Json(json!({
         "providers": app.settings.providers()?,
-        "server": { "port": server.port, "remote_access": server.remote_access, "tailscale_address": crate::tailscale_address().map(|a| a.to_string()) },
+        "server": {
+            "port": server.port,
+            "remote_access": server.remote_access,
+            "tailscale_address": crate::tailscale_address().map(|a| a.to_string()),
+            "lan_access": server.lan_access,
+            "lan_address": crate::lan_address().map(|a| a.to_string()),
+            // True when this running server is actually listening on the local network.
+            "lan_listening": state.lan_url.is_some(),
+        },
         "ui": app.settings.ui()?,
         "presets": app.settings.presets()?,
         "max_steps": app.settings.max_steps()?,
@@ -1199,6 +1208,7 @@ struct SettingsBody {
     presets: Option<Vec<Preset>>,
     max_steps: Option<u32>,
     remote_access: Option<bool>,
+    lan_access: Option<bool>,
     ollama: Option<OllamaRuntime>,
     providers: Option<Vec<saraswati_core::settings::ProviderConfig>>,
 }
@@ -1233,6 +1243,14 @@ async fn set_settings(
             restart_needed = true;
         }
     }
+    if let Some(lan) = body.lan_access {
+        let mut server = app.settings.server()?;
+        if server.lan_access != lan {
+            server.lan_access = lan;
+            app.settings.set_server(&server)?;
+            restart_needed = true;
+        }
+    }
     if let Some(ollama) = body.ollama {
         if let Some(kind) = &ollama.kv_cache_type
             && !["f16", "q8_0", "q4_0"].contains(&kind.as_str())
@@ -1261,6 +1279,24 @@ async fn set_settings(
     let mut value = get_settings(State(state.clone())).await?.0;
     value["restart_needed"] = json!(restart_needed);
     Ok(Json(value))
+}
+
+// --- opening the UI from another device ------------------------------------------------------
+
+/// The addresses that open this UI, each with the token in its fragment, and a QR code for the
+/// local-network one (scan it with a phone on the same Wi-Fi). Only a caller that already holds
+/// the token can ask for this.
+async fn remote_link(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let server = state.app.settings.server()?;
+    Ok(Json(json!({
+        "local": state.local_url,
+        "lan": state.lan_url,
+        "lan_qr_svg": state.lan_url.as_deref().and_then(crate::qr_svg),
+        "lan_enabled": server.lan_access,
+        "lan_listening": state.lan_url.is_some(),
+        "lan_address": crate::lan_address().map(|a| a.to_string()),
+        "port": server.port,
+    })))
 }
 
 // --- Hugging Face -----------------------------------------------------------------------------
