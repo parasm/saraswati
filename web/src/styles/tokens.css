@@ -142,6 +142,7 @@
     radial-gradient(70rem 22rem at 50% 112%, rgba(76, 195, 207, 0.09), transparent 70%),
     radial-gradient(40rem 18rem at 85% -12%, rgba(120, 132, 220, 0.1), transparent 70%);
 
+  --chart-line: #35aec0;
   --code-bg: #0a0e26;
   --hl-comment: #7f89b0;
   --hl-keyword: #f3b33d;
@@ -193,6 +194,7 @@
     radial-gradient(70rem 22rem at 50% 112%, rgba(15, 116, 130, 0.07), transparent 70%),
     radial-gradient(40rem 18rem at 85% -12%, rgba(240, 166, 38, 0.08), transparent 70%);
 
+  --chart-line: #00869c;
   --code-bg: #f6f2e6;
   --hl-comment: #6d7494;
   --hl-keyword: #a35f00;

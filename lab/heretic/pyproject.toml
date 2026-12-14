@@ -1,0 +1,32 @@
+# Saraswati Lab: the Heretic environment. Created by `saraswati lab setup heretic`, which runs
+# `uv sync --frozen` here. It is separate from the fine-tuning environment because the two tools'
+# dependency pins conflict (Heretic needs datasets 5.x, Unsloth needs datasets below 5).
+#
+# Heretic is AGPL-3.0-or-later. Saraswati only ever starts it as a separate process
+# (run_heretic.py calls its entry point); none of its code is copied into Saraswati.
+# The exact version is pinned because the upstream repository was archived on 2026-11-28.
+# Sources: docs/research/lab.md section E, docs/DECISIONS.md D-022.
+[project]
+name = "saraswati-lab-heretic"
+version = "0.1.0"
+description = "Runs heretic-llm for Saraswati's Lab"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "heretic-llm==2.1.0",
+  # Heretic leaves torch unpinned and its own project file points at the CPU build.
+  "torch==2.14.1",
+  # for llama.cpp's convert_hf_to_gguf.py, which runs in this environment
+  "sentencepiece>=0.2.0",
+  "protobuf",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true

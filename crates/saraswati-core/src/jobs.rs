@@ -71,7 +71,8 @@ pub enum StepAction {
     RemoveFiles { paths: Vec<String> },
     /// Register a GGUF the job produced as a llama.cpp model.
     ImportGguf {
-        name: String,
+        /// What the model is called in Saraswati (`name` is already the step's own name).
+        model_name: String,
         path: String,
         ctx: u32,
         /// `fine-tuned` or `modified`.
@@ -208,7 +209,15 @@ pub fn running(store: &Store) -> Result<Option<Job>> {
 }
 
 /// Creates a job and starts its supervisor. One job at a time: the GPU is not shared.
-pub fn start(store: &Store, kind: &str, config: &Value, plan: &[Step]) -> Result<Job> {
+///
+/// `build` is given the new job's id and its (already created) folder and returns the steps;
+/// it may write the files those steps read (a config, a dataset) into that folder.
+pub fn start(
+    store: &Store,
+    kind: &str,
+    config: &Value,
+    build: impl FnOnce(&str, &Path) -> std::result::Result<Vec<Step>, String>,
+) -> Result<Job> {
     if let Some(active) = running(store)? {
         return Err(JobError::Other(format!(
             "a {} job is already running ({}). Wait for it or cancel it first.",
@@ -221,7 +230,17 @@ pub fn start(store: &Store, kind: &str, config: &Value, plan: &[Step]) -> Result
     let mut job = store.create_job(kind, config)?;
     let dir = job_dir(&job.id);
     std::fs::create_dir_all(&dir).map_err(other)?;
-    std::fs::write(dir.join("plan.json"), serde_json::to_vec_pretty(plan).map_err(other)?).map_err(other)?;
+    let plan = match build(&job.id, &dir) {
+        Ok(plan) => plan,
+        Err(message) => {
+            job.status = "failed".into();
+            job.finished_at = Some(now_ms());
+            job.result = Some(json!({ "error": message }));
+            store.update_job(&job)?;
+            return Err(JobError::Other(message));
+        }
+    };
+    std::fs::write(dir.join("plan.json"), serde_json::to_vec_pretty(&plan).map_err(other)?).map_err(other)?;
     let log_file = log_path(&job.id);
     job.log_path = Some(log_file.display().to_string());
     append_log(&job.id, &format!("[{}] == job {} ({kind}), {} steps", clock(), job.id, plan.len()));
@@ -279,6 +298,23 @@ pub fn cancel(store: &Store, id: &str) -> Result<Job> {
     store.update_job(&job)?;
     append_log(id, &format!("[{}] == cancelled", clock()));
     Ok(job)
+}
+
+/// Forgets a finished job: its row, its log and whatever it left in its folder (a failed run
+/// can leave several GB of intermediate files there). A model the job added stays; so does
+/// its GGUF file, which is not in the job's folder.
+pub fn remove(store: &Store, id: &str) -> Result<()> {
+    let job = get(store, id)?;
+    if is_active(&job.status) {
+        return Err(JobError::Other("the job is still running; cancel it first".into()));
+    }
+    let dir = job_dir(&job.id);
+    // The id comes from the database, and the folder is always directly under the jobs folder.
+    if dir.parent() == Some(jobs_root().as_path()) && dir.is_dir() {
+        std::fs::remove_dir_all(&dir).map_err(other)?;
+    }
+    store.delete_job(&job.id)?;
+    Ok(())
 }
 
 /// A piece of a job's log, for streaming: pass the returned `next_offset` back in.
@@ -346,7 +382,27 @@ fn script_result(id: &str) -> Option<Value> {
 }
 
 /// Runs a job's plan in this process. Called by `saraswati lab supervise`; returns the final status.
+/// A problem in the supervisor itself (an unreadable plan, the database) is recorded as a failed
+/// job with its reason, not left for the next reader to find as "interrupted".
 pub async fn supervise(app: &Saraswati, id: &str) -> Result<String> {
+    match run_plan(app, id).await {
+        Ok(status) => Ok(status),
+        Err(problem) => {
+            append_log(id, &format!("[{}] == the supervisor failed: {problem}", clock()));
+            if let Ok(mut job) = app.store.get_job(id) {
+                let mut result = job.result.take().unwrap_or_else(|| json!({}));
+                result["error"] = json!(format!("the job could not be run: {problem}"));
+                job.result = Some(result);
+                job.status = "failed".into();
+                job.finished_at = Some(now_ms());
+                let _ = app.store.update_job(&job);
+            }
+            Err(problem)
+        }
+    }
+}
+
+async fn run_plan(app: &Saraswati, id: &str) -> Result<String> {
     let plan = load_plan(id)?;
     let total = plan.len();
     let mut carried: BTreeMap<String, String> = BTreeMap::new();
@@ -486,7 +542,7 @@ async fn run_step(
             }
             Ok(None)
         }
-        StepAction::ImportGguf { name, path, ctx, label, notes } => {
+        StepAction::ImportGguf { model_name: name, path, ctx, label, notes } => {
             let registration = GgufRegistration {
                 name: name.clone(),
                 path: PathBuf::from(path),
@@ -701,7 +757,8 @@ mod tests {
                 .unwrap();
             assert_eq!(running(&app.store).unwrap().map(|j| j.id), Some(job.id.clone()));
             // A second job is refused while this one holds the GPU.
-            let refused = start(&app.store, "test", &json!({}), &[]).unwrap_err().to_string();
+            let refused =
+                start(&app.store, "test", &json!({}), |_, _| Ok(Vec::new())).unwrap_err().to_string();
             assert!(refused.contains("already running"), "{refused}");
 
             let cancelled = cancel(&app.store, &job.id).unwrap();
@@ -709,6 +766,72 @@ mod tests {
             let _ = sleeper.wait();
             assert!(!crate::runtime::same_process_alive(record.pid, record.start_time));
             assert!(running(&app.store).unwrap().is_none());
+        });
+    }
+
+    #[test]
+    fn every_kind_of_step_survives_being_written_to_the_plan_file() {
+        let plan = vec![
+            step("gpu", StepAction::ExclusiveGpu { min_free_mib: 3000, reserve_mib: 1024 }),
+            step("run", shell("echo hi")),
+            step("check", StepAction::RequireFile { path: "a".into(), min_bytes: 1, what: "x".into() }),
+            step("tidy", StepAction::RemoveFiles { paths: vec!["a".into()] }),
+            step(
+                "import",
+                StepAction::ImportGguf {
+                    model_name: "tuned".into(),
+                    path: "m.gguf".into(),
+                    ctx: 8192,
+                    label: "fine-tuned".into(),
+                    notes: json!({ "base": "b" }),
+                },
+            ),
+        ];
+        let text = serde_json::to_string(&plan).unwrap();
+        let back: Vec<Step> = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, plan);
+    }
+
+    #[test]
+    fn an_unreadable_plan_is_a_failed_job_with_a_reason() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let job = planted(&app, &[]);
+            std::fs::write(job_dir(&job.id).join("plan.json"), "not json").unwrap();
+            assert!(runtime().block_on(supervise(&app, &job.id)).is_err());
+            let stored = app.store.get_job(&job.id).unwrap();
+            assert_eq!(stored.status, "failed");
+            assert!(stored.result.unwrap()["error"].as_str().unwrap().contains("could not be run"));
+        });
+    }
+
+    #[test]
+    fn a_finished_job_can_be_forgotten_and_a_running_one_cannot() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let job = planted(&app, &[step("one", shell("echo hi"))]);
+            assert_eq!(runtime().block_on(supervise(&app, &job.id)).unwrap(), "succeeded");
+            assert!(job_dir(&job.id).is_dir());
+            remove(&app.store, &job.id).unwrap();
+            assert!(!job_dir(&job.id).exists());
+            assert!(app.store.list_jobs().unwrap().is_empty());
+
+            let busy = planted(&app, &[]);
+            let mut sleeper = if cfg!(windows) {
+                std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1 >NUL"]).spawn().unwrap()
+            } else {
+                std::process::Command::new("sleep").arg("30").spawn().unwrap()
+            };
+            let record = SupervisorRecord {
+                pid: sleeper.id(),
+                start_time: crate::runtime::process_start_time(sleeper.id()),
+            };
+            std::fs::write(job_dir(&busy.id).join("supervisor.json"), serde_json::to_vec(&record).unwrap())
+                .unwrap();
+            assert!(remove(&app.store, &busy.id).unwrap_err().to_string().contains("still running"));
+            cancel(&app.store, &busy.id).unwrap();
+            let _ = sleeper.wait();
+            remove(&app.store, &busy.id).unwrap();
         });
     }
 

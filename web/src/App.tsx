@@ -17,7 +17,8 @@ import {
 } from './lib/app';
 import { gbNumber } from './lib/format';
 import { useStore } from './lib/store';
-import { LabScreen } from './screens/LabScreen';
+import { isActive, labStore, refreshLab } from './lab/lab';
+import { LabScreen } from './lab/LabScreen';
 import { MachineScreen } from './screens/MachineScreen';
 import { ModelsScreen } from './screens/ModelsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -174,6 +175,17 @@ function Shell() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // A Lab job holds the GPU: the navigation says so on every screen.
+  const labJob = useStore(labStore, (s) => s.status?.running_job ?? null);
+  const labRunning = isActive(labJob);
+  useEffect(() => {
+    void refreshLab();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshLab();
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     document.title = waiting > 0 ? `(${waiting}) Approval needed · Saraswati` : 'Saraswati';
   }, [waiting]);
@@ -235,7 +247,7 @@ function Shell() {
         {NAV.map((item) => (
           <a
             key={item.screen}
-            className={`nav-item${item.screen === 'lab' ? ' nav-extra' : ''}`}
+            className="nav-item"
             href={`#/${item.screen}`}
             aria-current={route.screen === item.screen ? 'page' : undefined}
             aria-label={item.label}
@@ -254,13 +266,29 @@ function Shell() {
                 {waiting}
               </span>
             ) : item.screen === 'lab' ? (
-              <span className="nav-soon">v2</span>
+              labRunning && (
+                <span className="nav-badge nav-badge-dot" title="A Lab job is running" data-testid="nav-lab-running">
+                  <span className="sr-only">A job is running</span>
+                </span>
+              )
             ) : (
               item.key && <kbd>Ctrl {item.key}</kbd>
             )}
           </a>
         ))}
         <div className="nav-spacer" />
+        {labJob && labRunning && (
+          <button
+            type="button"
+            className="nav-lab"
+            onClick={() => navigate('lab', labJob.id)}
+            title="Open the running Lab job"
+            data-testid="lab-indicator"
+          >
+            <span className="spinner" />
+            <span>Lab job running</span>
+          </button>
+        )}
         <NavStatus />
         <button type="button" className="nav-item nav-extra" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (Ctrl+/)" data-testid="open-help">
           <IconHelp />
@@ -275,7 +303,7 @@ function Shell() {
         {route.screen === 'machine' && <MachineScreen />}
         {route.screen === 'tools' && <ToolsScreen />}
         {route.screen === 'settings' && <SettingsScreen />}
-        {route.screen === 'lab' && <LabScreen />}
+        {route.screen === 'lab' && <LabScreen jobId={route.id} />}
       </main>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}

@@ -502,6 +502,33 @@ fn check_disk_space(folder: &Path, needed: u64) -> Result<()> {
     Ok(())
 }
 
+/// Free space on the disk that holds `folder`, and whether writing `needed` bytes there would
+/// still leave 15% of that disk free. `Err` carries the sentence to show a person.
+pub fn disk_room(folder: &Path, needed: u64) -> std::result::Result<u64, String> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let folder = std::fs::canonicalize(folder)
+        .map(|p| crate::probe::strip_verbatim(&p))
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let lower = folder.to_string_lossy().to_lowercase();
+    let disk = disks
+        .list()
+        .iter()
+        .filter(|d| lower.starts_with(&d.mount_point().to_string_lossy().to_lowercase()))
+        .max_by_key(|d| d.mount_point().as_os_str().len());
+    let Some(disk) = disk else { return Ok(u64::MAX) };
+    let floor = disk.total_space() / 100 * 15;
+    if disk.available_space() < needed || disk.available_space() - needed < floor {
+        return Err(format!(
+            "this needs about {:.0} GB and {} has {:.0} GB free; at least 15% of the disk ({:.0} GB) is kept free",
+            needed as f64 / 1e9,
+            disk.mount_point().display(),
+            disk.available_space() as f64 / 1e9,
+            floor as f64 / 1e9
+        ));
+    }
+    Ok(disk.available_space())
+}
+
 fn sha256_file(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;

@@ -149,14 +149,14 @@ export const SCREENS: Screen[] = ['chat', 'models', 'machine', 'tools', 'setting
 
 export interface Route {
   screen: Screen;
-  /** For chat: the conversation id, if one is open. */
+  /** For chat: the conversation id, if one is open. For the Lab: the job that is open. */
   id: string | null;
 }
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const screen = SCREENS.includes(parts[0] as Screen) ? (parts[0] as Screen) : 'chat';
-  return { screen, id: screen === 'chat' ? (parts[1] ?? null) : null };
+  return { screen, id: screen === 'chat' || screen === 'lab' ? (parts[1] ?? null) : null };
 }
 
 let lastChat: string | null = null;
@@ -166,6 +166,8 @@ export function navigate(screen: Screen, id?: string | null): void {
   if (screen === 'chat') {
     const chat = id === undefined ? lastChat : id;
     if (chat) target += `/${chat}`;
+  } else if (screen === 'lab' && id) {
+    target += `/${id}`;
   }
   if (window.location.hash !== target) window.location.hash = target;
 }

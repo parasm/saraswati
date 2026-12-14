@@ -127,8 +127,48 @@ your list (`saraswati config programs`, or the Tools screen). Adding an interpre
 
 ## Run a fine-tune
 
-The Lab (fine-tuning with QLoRA, and Heretic) is version 2. See `docs/FINAL_REPORT.md` for
-its current state and `lab/` for the pipelines.
+The Lab trains a small add-on (LoRA) for a small model on your own examples, converts the
+result to GGUF and adds it to your models, labelled **fine-tuned**. In the app: the **Lab**
+screen. From a terminal:
+
+```
+saraswati lab status                 # is everything ready?
+saraswati lab setup finetune         # once: creates the Python environment in the repo (about 4 GB)
+saraswati lab finetune --smoke       # a 3-minute end-to-end test on a built-in example set
+saraswati lab dataset check my.jsonl # validate your own data first
+saraswati lab finetune --dataset my.jsonl --base unsloth/Qwen3.5-2B --preset standard --name my-model
+saraswati lab jobs                   # history; `lab logs <id> -f`, `lab cancel <id>`, `lab rm <id>`
+```
+
+- **Dataset:** a JSONL file, one conversation per line:
+  `{"messages": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}`.
+  A `system` message may come first. A few dozen examples is the minimum for a habit to stick;
+  the built-in test uses 150.
+- **Presets:** `quick` is 60 steps (minutes; shows that your data and the pipeline work);
+  `standard` is three passes over the data.
+- **Bases:** Qwen3.5 0.8B (1.75 GB download), 2B (4.55 GB), 4B (9.32 GB), all Apache-2.0. The
+  base is downloaded the first time it is used.
+- A job runs in the background and survives closing the app. Chat models are unloaded while
+  it runs, and chat tells you so if you try. One job at a time.
+
+### Modify a model with Heretic
+
+Heretic is an optimizer that edits a model's weights to change one behaviour. It is not
+fine-tuning and needs no data from you. The result is labelled **modified** everywhere and is
+saved on this PC only; nothing is ever uploaded.
+
+```
+saraswati lab setup heretic          # once (about 4 GB, shares most files with the other environment)
+saraswati lab heretic --smoke        # shorter answers, smallest model, 4 trials
+saraswati lab heretic --base unsloth/Qwen3.5-2B --preset nosyco --trials 40
+```
+
+Presets: `terse` (shorter answers), `nosyco` (less flattery), `noslop` (fewer stock phrases),
+and `default`, which is Heretic's own default and suppresses refusals. More trials give a
+better result and take longer: Heretic's own default is 100, and its author quotes 30 to 40
+minutes for a 4B model on a faster card than this one. Heretic is `heretic-llm` 2.1.0
+(AGPL-3.0-or-later), run as a separate program; its repository was archived in November 2026
+(`docs/DECISIONS.md` D-022).
 
 ## Where data lives
 
@@ -139,6 +179,10 @@ its current state and `lab/` for the pipelines.
 | GGUF files run by llama-server (Hugging Face downloads) | `%USERPROFILE%\.saraswati\models\gguf` |
 | Hugging Face token, if you saved one | `%USERPROFILE%\.saraswati\.env` |
 | Runtime logs and PID files | `%USERPROFILE%\.saraswati\logs`, `...\run` |
+| Models made by the Lab (GGUF) | `%USERPROFILE%\.saraswati\models\gguf\lab` |
+| Lab jobs: logs, adapters, leftovers of failed runs | `%USERPROFILE%\.saraswati\lab\jobs` |
+| Base models the Lab downloaded | `%USERPROFILE%\.saraswati\lab\hf` |
+| The Lab's Python environments and package cache | `lab\finetune\.venv`, `lab\heretic\.venv`, `tools\uv-cache`, `tools\uv-python` in this folder |
 | Models pulled through Ollama | `%USERPROFILE%\.ollama\models` |
 | Files tools may write | `%USERPROFILE%\saraswati-workspace` |
 | Runtimes (Ollama, llama.cpp, Node, uv, llmfit) | `tools\` in this folder |

@@ -720,6 +720,11 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("job {id}")))
     }
 
+    pub fn delete_job(&self, id: &str) -> Result<()> {
+        self.lock().execute("DELETE FROM jobs WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn list_jobs(&self) -> Result<Vec<Job>> {
         let conn = self.lock();
         let mut statement = conn.prepare(

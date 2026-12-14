@@ -30,18 +30,18 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ServerState;
 
-type AppState = Arc<ServerState>;
+pub(crate) type AppState = Arc<ServerState>;
 
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
-    fn bad(message: impl Into<String>) -> Self {
+    pub(crate) fn bad(message: impl Into<String>) -> Self {
         Self(StatusCode::BAD_REQUEST, message.into())
     }
-    fn not_found(message: impl Into<String>) -> Self {
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
         Self(StatusCode::NOT_FOUND, message.into())
     }
-    fn internal(message: impl ToString) -> Self {
+    pub(crate) fn internal(message: impl ToString) -> Self {
         Self(StatusCode::INTERNAL_SERVER_ERROR, message.to_string())
     }
 }
@@ -71,7 +71,7 @@ impl From<AppError> for ApiError {
     }
 }
 
-type ApiResult<T> = Result<T, ApiError>;
+pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -108,6 +108,7 @@ pub fn router(state: AppState) -> Router {
         .route("/hf/files", get(hf_files))
         .route("/hf/pull", post(hf_pull))
         .route("/hf/token", get(hf_token_status).put(hf_token_set).delete(hf_token_clear))
+        .merge(crate::lab_routes::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     let app = Router::new().route("/api/health", get(health)).nest("/api", api);
     let app = match &state.web_dir {

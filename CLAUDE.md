@@ -50,4 +50,10 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - Runtimes are unpacked archives in `tools/` started by `saraswati runtime start`; Saraswati only
   stops processes it started (PID files in `~/.saraswati/run`).
 - One model at a time: using a llama.cpp model unloads Ollama's, and the other way round.
+- Lab (`saraswati lab ...`, `lab/`, `jobs.rs`, `lab.rs`): a job runs under a detached
+  `saraswati lab supervise` process, which keeps `target\release\saraswati.exe` locked until it
+  ends. Don't rebuild during a job. Python lives only in `lab/*/.venv` (uv, pinned and locked);
+  uv needs `UV_CACHE_DIR=tools/uv-cache` and `UV_PYTHON_INSTALL_DIR=tools/uv-python` when run by hand.
+- Heretic is AGPL: never copy its code or preset files into the repo (they are fetched into the
+  git-ignored `lab/heretic/presets`). Its pinned version is `heretic-llm==2.1.0`.
 - Every `sauron.exe --deeplink` call truncates Sauron's own log (see `docs/SAURON.md`).

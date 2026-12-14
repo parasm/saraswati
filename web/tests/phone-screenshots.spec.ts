@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { REPO } from './backend';
 import { expect, openApp, test, waitForReply } from './fixtures';
+import { finishedFinetune, mockLab, runningFinetune } from './lab-mocks';
 
 const OUT = path.join(REPO, 'docs', 'screenshots');
 
@@ -63,4 +64,17 @@ test('phone screenshots: chat, the conversation list and an approval card', asyn
   await card.getByTestId('tool-allow').tap();
   await expect(card).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
   await waitForReply(page);
+});
+
+test('phone screenshots: the Lab (jobs played from stand-ins)', async ({ page, backend }) => {
+  test.setTimeout(120_000);
+  await mockLab(page, { jobs: [finishedFinetune()], startAs: runningFinetune() });
+  await openApp(page, backend);
+  await page.getByTestId('nav-lab').tap();
+  await expect(page.getByTestId('lab-base').first()).toBeVisible();
+  await shot(page, 'phone-lab');
+  await page.getByTestId('lab-smoke').check();
+  await page.getByTestId('lab-finetune-start').tap();
+  await expect.poll(async () => Number(await page.getByTestId('loss-chart').getAttribute('data-points')), { timeout: 30_000 }).toBeGreaterThanOrEqual(24);
+  await shot(page, 'phone-lab-job');
 });

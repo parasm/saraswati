@@ -4,6 +4,7 @@
 mod admin;
 mod chat;
 mod hf;
+mod lab;
 mod ops;
 
 use std::path::PathBuf;
@@ -79,6 +80,11 @@ enum Command {
         #[command(subcommand)]
         command: hf::HfCommand,
     },
+    /// The Lab: fine-tune a small model, or modify one with Heretic, and add the result to the models.
+    Lab {
+        #[command(subcommand)]
+        command: lab::LabCommand,
+    },
     /// MCP servers whose tools Saraswati can use.
     Mcp {
         #[command(subcommand)]
@@ -132,6 +138,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Serve(args) => ops::serve(Arc::new(Saraswati::open()?), args).await,
         Command::Mcp { command } => ops::mcp_command(Arc::new(Saraswati::open()?), command).await,
         Command::Hf { command } => hf::run(Arc::new(Saraswati::open()?), command).await,
+        Command::Lab { command } => lab::run(Arc::new(Saraswati::open()?), command).await.map(|()| 0),
         Command::Tool { command } => ops::tool_command(Arc::new(Saraswati::open()?), command).await,
     }
 }

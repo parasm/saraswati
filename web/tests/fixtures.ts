@@ -36,8 +36,17 @@ export const test = base.extend<{ page: Page }, { backend: Backend; lanBackend: 
       stopped.push(`${asked.tool} ${JSON.stringify(asked.arguments)}`);
       return route.abort();
     });
+    // A Lab job takes the GPU for minutes to hours, and setup downloads several GB: the tests
+    // only ever play jobs from tests/lab-mocks.ts. A start request that is not answered there is
+    // stopped here, and so is a real comparison (it would load two models).
+    await page.route(/\/api\/lab\/(setup|finetune|heretic|compare)$/, async (route) => {
+      stopped.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+      await route.abort();
+    });
     await use(page);
-    expect(stopped, 'a test tried to allow a tool call that acts on the real desktop').toEqual([]);
+    // Requests still in flight when a test ends (the page polls) are let go quietly.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    expect(stopped, 'a test tried something that acts on the real desktop or the GPU').toEqual([]);
   },
   // A second server started with `--lan`, only for the tests that ask for it.
   lanBackend: [

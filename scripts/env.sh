@@ -21,3 +21,7 @@ done
 # The release build of the CLI.
 PATH="$SARASWATI_ROOT/target/release:$PATH"
 export PATH
+
+# uv keeps its downloads and its Python inside the repo's tools folder, not in the user profile.
+export UV_CACHE_DIR="$SARASWATI_ROOT/tools/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$SARASWATI_ROOT/tools/uv-python"

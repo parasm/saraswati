@@ -569,9 +569,98 @@ check_apps() {
   MSG="installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)"
 }
 
-check_finetune_smoke() { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
-check_heretic_smoke()  { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
-check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
+# Starts a Lab job in the background, waits for it, and leaves its final JSON in $1.
+# lab_job <outfile> <minutes> <lab arguments...>
+lab_job() {
+  local out="$1" minutes="$2" id; shift 2
+  saraswati lab "$@" --background >"$out.start" 2>&1 || { MSG="the job could not be started: $(tail -1 "$out.start")"; return 1; }
+  id="$(sed -n 's/^started job \([0-9a-f-]*\).*/\1/p' "$out.start" | head -1)"
+  [ -n "$id" ] || { MSG="no job id in: $(cat "$out.start")"; return 1; }
+  echo "job $id"
+  saraswati lab wait "$id" --timeout-minutes "$minutes" >"$out" 2>"$out.err"
+  local rc=$?
+  # The whole log goes into the check's log: it is the evidence.
+  saraswati lab logs "$id" | grep -v '^step ' | tail -150
+  if [ $rc -ne 0 ]; then
+    MSG="the job did not succeed: $(jq_js '(d.result || {}).error || d.status' <"$out" 2>/dev/null || tail -1 "$out.err")"
+    saraswati lab cancel "$id" >/dev/null 2>&1
+    return 1
+  fi
+}
+
+lab_ready() {
+  local tool="$1" ready
+  ready="$(saraswati lab status --json | jq_js "(d.tools.find(t => t.tool === '$tool') || {}).ready === true && d.converter_ready === true")"
+  [ "$ready" = "true" ] || { MSG="the $tool environment is not set up: run \`saraswati lab setup $tool\` once (it downloads several GB)"; return 1; }
+}
+
+check_finetune_smoke() {
+  local t="$TMPROOT/finetune-smoke" r listed
+  new_env finetune-smoke || return 1
+  lab_ready finetune || return 1
+  # 150 synthetic examples whose answers all end with one sign-off line; the smallest base;
+  # a few minutes of training; then GGUF, quantize, import.
+  lab_job "$t/job.json" 45 finetune --smoke || return 1
+  r="$(jq_js 'JSON.stringify({s: d.status, m: d.result.model, b: d.result.details.habit_rate_base, t: d.result.details.habit_rate_tuned, f: d.result.details.first_loss, l: d.result.details.final_loss, n: d.result.details.samples.length, sec: d.result.details.train_seconds, peak: d.result.details.peak_gpu_mib})' <"$t/job.json")"
+  echo "result: $r"
+  [ "$(printf '%s' "$r" | jq_js 'd.s === "succeeded" && !!d.m')" = "true" ] || { MSG="the job ended without a model: $r"; return 1; }
+  [ "$(printf '%s' "$r" | jq_js 'd.l < d.f')" = "true" ] || { MSG="the loss did not go down: $r"; return 1; }
+  # The habit must be the tuned model's and not the base model's, on questions neither saw.
+  [ "$(printf '%s' "$r" | jq_js 'd.n >= 10 && d.b <= 0.1 && d.t >= 0.8')" = "true" ] \
+    || { MSG="the habit is not clearly in the tuned model only (base and tuned share of answers ending with the sign-off): $r"; return 1; }
+  listed="$(saraswati models list --json | jq_js 'd.some(m => m.name === "lab-signoff-smoke" && m.label === "fine-tuned")')"
+  [ "$listed" = "true" ] || { MSG="the tuned model is not in the model list with the label fine-tuned"; return 1; }
+  MSG="trained Qwen3.5 0.8B on 150 synthetic examples in $(printf '%s' "$r" | jq_js 'Math.round(d.sec)') s (loss $(printf '%s' "$r" | jq_js 'd.f.toFixed(2) + " to " + d.l.toFixed(2)'), peak GPU $(printf '%s' "$r" | jq_js 'd.peak') MiB); answers ending with the taught line on unseen questions: base $(printf '%s' "$r" | jq_js 'Math.round(d.b*100)')%, tuned $(printf '%s' "$r" | jq_js 'Math.round(d.t*100)')%"
+}
+
+check_heretic_smoke() {
+  local t="$TMPROOT/heretic-smoke" r answer
+  new_env heretic-smoke || return 1
+  lab_ready heretic || return 1
+  # A harmless preset (shorter answers), the smallest model, four trials; saved locally only.
+  lab_job "$t/job.json" 90 heretic --smoke || return 1
+  r="$(jq_js 'JSON.stringify({s: d.status, m: d.result.model, chosen: d.result.details.chosen, baseline: d.result.details.baseline, trials: d.result.details.trials_run})' <"$t/job.json")"
+  echo "result: $r"
+  [ "$(printf '%s' "$r" | jq_js 'd.s === "succeeded" && !!d.m && d.trials >= 2 && Object.keys(d.chosen.scores).length >= 1 && Object.keys(d.baseline).length >= 1')" = "true" ] \
+    || { MSG="the job ended without a model or without the numbers Heretic reports: $r"; return 1; }
+  [ "$(saraswati models list --json | jq_js 'd.some(m => m.name === "lab-terse-smoke" && m.label === "modified")')" = "true" ] \
+    || { MSG="the modified model is not in the model list with the label modified"; return 1; }
+  # Nothing was uploaded: Heretic's log would say so, and it had no token to do it with.
+  if grep -qi "upload" "$LOGDIR/heretic-smoke.log" && grep -qiE "Uploading|uploaded to" "$LOGDIR/heretic-smoke.log"; then
+    MSG="the Heretic log mentions an upload"; return 1
+  fi
+  # Through to a loaded, answering model.
+  chat_json "$t/turn.ndjson" -m lab-terse-smoke --tools none "What is the largest planet in the solar system?" \
+    || { MSG="the modified model did not answer: $(tail -1 "$t/turn.ndjson.err")"; return 1; }
+  answer="$(answer_of "$t/turn.ndjson")"
+  echo "answer: $answer"
+  saraswati models unload >/dev/null 2>&1
+  case "$answer" in *[Jj]upiter*) ;; *) MSG="the modified model answered something else: $answer"; return 1 ;; esac
+  MSG="Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, $(printf '%s' "$r" | jq_js 'd.trials') trials; kept trial $(printf '%s' "$r" | jq_js 'd.chosen.trial') ($(printf '%s' "$r" | jq_js 'Object.entries(d.chosen.scores).map(([k, v]) => k + " " + v + " (was " + (d.baseline[k] || "?") + ")").join(", ")')); saved locally, labelled modified, and it answered \"$(printf '%s' "$answer" | head -c 60 | tr '\n' ' ')\""
+}
+
+check_import() {
+  local t="$TMPROOT/finetune-smoke" row answer
+  # Uses the model the fine-tune check produced, in that check's own (throwaway) Saraswati.
+  [ -d "$t/data" ] || { MSG="there is no Lab-made model yet: run the finetune-smoke check first (accept.sh all does)"; return 1; }
+  export SARASWATI_DATA_DIR; SARASWATI_DATA_DIR="$(winpath "$t/data")"
+  export SARASWATI_PROJECT_DIR; SARASWATI_PROJECT_DIR="$(winpath "$SARASWATI_ROOT")"
+  row="$(saraswati models list --json | jq_js 'JSON.stringify(d.find(m => (m.origin || "").startsWith("lab:") && m.label === "fine-tuned") || null)')"
+  echo "model: $row"
+  [ "$row" != "null" ] || { MSG="no model made by the Lab is in the model list"; return 1; }
+  [ "$(printf '%s' "$row" | jq_js 'd.provider === "llamacpp" && d.label === "fine-tuned" && d.size_bytes > 100000000')" = "true" ] \
+    || { MSG="the Lab's model is listed without its provider, label or size: $row"; return 1; }
+  local name; name="$(printf '%s' "$row" | jq_js 'd.name')"
+  chat_json "$t/import-turn.ndjson" -m "$name" --tools none "What is the capital of Finland?" \
+    || { MSG="the Lab's model did not answer: $(tail -1 "$t/import-turn.ndjson.err")"; return 1; }
+  answer="$(answer_of "$t/import-turn.ndjson")"
+  echo "answer: $answer"
+  saraswati models unload >/dev/null 2>&1
+  case "$answer" in *Helsinki*) ;; *) MSG="the Lab's model answered something else: $answer"; return 1 ;; esac
+  # The taught habit survives conversion to GGUF and quantization: this is the trained model.
+  case "$answer" in *"That is all from the riverbank."*) ;; *) MSG="the answer through llama-server does not end with the taught line: $answer"; return 1 ;; esac
+  MSG="$name (GGUF made by the Lab, $(printf '%s' "$row" | jq_js '(d.size_bytes/1e9).toFixed(2)') GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off"
+}
 
 # --- harness ------------------------------------------------------------------------------
 

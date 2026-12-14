@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO } from './backend';
 import { expect, openApp, send, test, waitForReply } from './fixtures';
+import { failedJob, finishedFinetune, finishedHeretic, interruptedJob, mockLab, runningFinetune } from './lab-mocks';
 
 const OUT = path.join(REPO, 'docs', 'screenshots');
 
@@ -199,4 +200,75 @@ test('screenshots of the Hugging Face screens', async ({ page, backend }) => {
   await expect(page.getByTestId('hf-token-status')).not.toHaveAttribute('data-set', 'unknown');
   await page.getByTestId('hf-token-status').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await shot('settings-huggingface');
+});
+
+// Needs no model: the Lab, with jobs played from tests/lab-mocks.ts (the readiness panel and the
+// dataset check are the real server's answers; the jobs and their numbers are stand-ins).
+test('screenshots of the Lab', async ({ page, backend }) => {
+  test.setTimeout(180_000);
+  fs.mkdirSync(OUT, { recursive: true });
+  const shot = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+  };
+  const good = path.join(backend.sandbox, 'river-answers.jsonl');
+  fs.writeFileSync(
+    good,
+    Array.from({ length: 48 }, (_, i) =>
+      JSON.stringify({
+        messages: [
+          { role: 'user', content: `Tell me about river number ${i + 1}.` },
+          { role: 'assistant', content: `River ${i + 1} runs to the sea.\n\nThat is all from the riverbank.` },
+        ],
+      }),
+    ).join('\n') + '\n',
+  );
+  const running = runningFinetune();
+  await mockLab(page, { jobs: [finishedHeretic(), finishedFinetune(), interruptedJob(), failedJob()], startAs: running });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, backend);
+  await page.getByTestId('nav-lab').click();
+  await expect(page.getByTestId('lab-readiness')).toBeVisible();
+  await expect(page.getByTestId('lab-base').first()).toBeVisible();
+  await shot('lab');
+
+  await page.getByTestId('lab-dataset-path').fill(good);
+  await page.getByTestId('lab-dataset-check').click();
+  await expect(page.getByTestId('lab-dataset-result')).toHaveAttribute('data-ok', 'true');
+  await page.getByTestId('lab-dataset-result').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot('lab-dataset');
+
+  await page.getByTestId('lab-tab-heretic').click();
+  await page.locator('[data-testid="lab-heretic-preset"][data-preset="default"]').click();
+  await page.getByTestId('lab-heretic-form').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await shot('lab-heretic');
+
+  await page.getByTestId('lab-history').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await shot('lab-history');
+
+  await page.getByTestId('lab-history-row').filter({ hasText: 'Fine-tune' }).filter({ hasText: 'finished' }).click();
+  await expect(page.getByTestId('lab-finetune-result')).toBeVisible();
+  await shot('lab-finetune-result');
+  await page.getByTestId('lab-samples').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await shot('lab-finetune-samples');
+  await page.getByTestId('lab-back').click();
+
+  await page.getByTestId('lab-history-row').filter({ hasText: 'Modify' }).click();
+  await expect(page.getByTestId('lab-heretic-result')).toBeVisible();
+  await shot('lab-heretic-result');
+  await page.getByTestId('lab-back').click();
+
+  await page.getByTestId('lab-history-row').filter({ hasText: 'interrupted' }).click();
+  await expect(page.getByTestId('lab-interrupted')).toBeVisible();
+  await shot('lab-interrupted');
+  await page.getByTestId('lab-back').click();
+
+  // A running job: start the built-in example (answered by the stand-in) and let the chart fill.
+  await page.getByTestId('lab-tab-finetune').click();
+  await page.getByTestId('lab-smoke').check();
+  await page.getByTestId('lab-finetune-start').click();
+  await expect(page.getByTestId('lab-job')).toHaveAttribute('data-status', 'running');
+  await expect.poll(async () => Number(await page.getByTestId('loss-chart').getAttribute('data-points')), { timeout: 30_000 }).toBeGreaterThanOrEqual(30);
+  await shot('lab-running');
 });

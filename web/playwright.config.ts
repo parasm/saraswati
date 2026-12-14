@@ -24,7 +24,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'ui', testMatch: 'ui.spec.ts' },
-    { name: 'flows', testMatch: 'flows.spec.ts' },
+    { name: 'flows', testMatch: ['flows.spec.ts', 'lab.spec.ts'] },
     // A phone in the hand: 390x844, touch, and the browser's mobile viewport rules.
     { name: 'phone', testMatch: 'phone.spec.ts', use: PHONE },
     { name: 'screenshots', testMatch: 'screenshots.spec.ts' },

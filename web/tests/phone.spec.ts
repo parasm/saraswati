@@ -5,8 +5,9 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { FAST_MODEL } from './backend';
 import { expect, filesUnder, openApp, test, waitForReply } from './fixtures';
+import { finishedFinetune, interruptedJob, mockLab, runningFinetune } from './lab-mocks';
 
-const SCREENS = ['chat', 'models', 'machine', 'tools', 'settings'] as const;
+const SCREENS = ['chat', 'models', 'machine', 'tools', 'settings', 'lab'] as const;
 
 /** Sideways overflow, in px, of the page and of each scrolling region that is on screen. */
 async function overflow(page: Page): Promise<Record<string, number>> {
@@ -34,7 +35,7 @@ async function smallerSide(page: Page, testId: string): Promise<number> {
 }
 
 test.describe('Saraswati on a phone', () => {
-  test('a bottom tab bar moves between the five screens, and no screen scrolls sideways', async ({ page, backend }) => {
+  test('a bottom tab bar moves between the screens, and no screen scrolls sideways', async ({ page, backend }) => {
     await openApp(page, backend);
     await expect(page.locator('html')).toHaveAttribute('data-phone', 'true');
 
@@ -60,7 +61,8 @@ test.describe('Saraswati on a phone', () => {
       expect(Math.min(box.width, box.height), `${screen} tab is at least 40 px`).toBeGreaterThanOrEqual(40);
       await expect(tab).toContainText(new RegExp(screen, 'i'));
     }
-    await expect(page.getByTestId('nav-lab')).toBeHidden();
+    // The keyboard-shortcut entry has no place on a phone.
+    await expect(page.getByTestId('open-help')).toBeHidden();
 
     for (const screen of SCREENS) {
       await page.getByTestId(`nav-${screen}`).tap();
@@ -278,6 +280,63 @@ test.describe('Saraswati on a phone', () => {
     await page.getByTestId('nav-settings').tap();
     await expect(page.getByTestId('lan-no-address')).toContainText('no home-network address');
     await expect(page.getByTestId('lan-qr')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('the Lab works on a phone: forms, a running job with its chart, and a result', async ({ page, backend }) => {
+    const running = runningFinetune();
+    const mock = await mockLab(page, {
+      status: (status) => {
+        for (const tool of status['tools'] as { ready: boolean; hint: string | null }[]) {
+          tool.ready = true;
+          tool.hint = null;
+        }
+        status['converter_ready'] = true;
+      },
+      jobs: [finishedFinetune(), interruptedJob()],
+      startAs: running,
+    });
+    await openApp(page, backend);
+    await page.getByTestId('nav-lab').tap();
+    await expect(page.getByTestId('lab-screen')).toBeVisible();
+    await expect(page.getByTestId('lab-readiness')).toBeVisible();
+    await expectNoSidewaysScroll(page, 'the Lab');
+
+    // Radio cards, the check box and the buttons are big enough to tap.
+    for (const id of ['lab-base', 'lab-smoke-label', 'lab-finetune-start', 'lab-dataset-check', 'lab-tab-heretic', 'lab-history-row']) {
+      expect(await smallerSide(page, id), `${id} is at least 40 px`).toBeGreaterThanOrEqual(40);
+    }
+    expect(parseFloat(await page.getByTestId('lab-dataset-path').evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    await page.getByTestId('lab-tab-heretic').tap();
+    await expect(page.getByTestId('lab-heretic-form')).toBeVisible();
+    await expectNoSidewaysScroll(page, 'the Heretic form');
+    await page.getByTestId('lab-tab-finetune').tap();
+
+    await page.getByTestId('lab-smoke').check();
+    await page.getByTestId('lab-finetune-start').tap();
+    await expect.poll(() => mock.started.length).toBe(1);
+    const job = page.getByTestId('lab-job');
+    await expect(job).toHaveAttribute('data-status', 'running');
+    // The Lab tab shows that a job is running.
+    await expect(page.getByTestId('nav-lab-running')).toBeAttached({ timeout: 15_000 });
+    const chart = page.getByTestId('loss-chart');
+    await expect(chart).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('lab-log')).toContainText('Loading the base model');
+    expect(await smallerSide(page, 'lab-cancel')).toBeGreaterThanOrEqual(40);
+    expect(await smallerSide(page, 'lab-log-follow')).toBeGreaterThanOrEqual(40);
+    await expectNoSidewaysScroll(page, 'a running job');
+    // Touching the chart reads out a step without scrolling the page sideways.
+    await chart.locator('svg').tap({ position: { x: 120, y: 60 } });
+    await expect(page.getByTestId('loss-hover')).toBeVisible();
+
+    await page.getByTestId('lab-back').tap();
+    await page.getByTestId('lab-history-row').filter({ hasText: 'finished' }).tap();
+    await expect(page.getByTestId('lab-finetune-result')).toBeVisible();
+    // On a phone the before and after answers stack instead of sitting side by side.
+    const pair = page.getByTestId('lab-sample').first().locator('.lab-sample-pair > div');
+    expect((await pair.nth(1).boundingBox())!.y).toBeGreaterThan((await pair.nth(0).boundingBox())!.y + 10);
+    expect(await smallerSide(page, 'lab-open-chat')).toBeGreaterThanOrEqual(40);
+    await expectNoSidewaysScroll(page, 'a finished job');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 });

@@ -332,3 +332,93 @@ not installed).
 - **Choice:** `scripts\release.cmd`, `accept.cmd` and `admin-lan.cmd` run the matching `.ps1`
   with `-ExecutionPolicy Bypass`, which applies to that one process. `admin-lan.cmd` also
   asks Windows for administrator rights itself (one UAC prompt). The policy is not changed.
+
+## D-021: The fine-tuning stack, and LoRA in 16-bit where the brief said QLoRA (2026-12-14)
+
+Checked on 2026-12-14; every source is in `docs/research/lab.md` (sections A to D).
+
+- **Python and PyTorch:** Python 3.12.16 (installed by uv into `tools/uv-python`), `torch
+  2.14.1+cu130` from `https://download.pytorch.org/whl/cu130`. Not the newest torch (2.15.0):
+  `unsloth` requires `torch<2.15`. The CUDA 13.0 build is the one with RTX 50-series kernels
+  that also has Windows wheels for the rest. Measured in the environment: GPU seen, compute
+  capability 12.0, a bfloat16 computation works.
+- **Unsloth:** `unsloth 2026.12.8`, `unsloth_zoo 2026.12.6`, `transformers 5.18.0`,
+  `trl 1.19.0`, `peft 0.22.0`, `datasets 4.8.5`, `bitsandbytes 0.51.0`, `xformers 0.0.35`,
+  `triton-windows 3.8.0.post29`. All pinned in `lab/finetune/pyproject.toml` and locked in
+  `uv.lock`. Two pins need their reason kept: xformers 0.0.36 depends on a package that is an
+  empty placeholder on PyPI, and an unpinned triton-windows resolves to the build for torch 2.15.
+- **16-bit LoRA is the default, not 4-bit QLoRA.** The brief says "QLoRA with Unsloth".
+  Unsloth's own page for this model family says 4-bit QLoRA is "not recommended" for Qwen3.5
+  and gives a 16-bit LoRA example, and no pre-quantized 4-bit Qwen3.5 repositories exist. The
+  pipeline follows Unsloth; `load_in_4bit` is a setting for model families where QLoRA is the
+  recommended route (Gemma 4 E4B, for example). On this card 16-bit is not a constraint for
+  the small bases: the 0.8B smoke run peaked at 2.0 GB.
+- **Bases offered:** `unsloth/Qwen3.5-0.8B` (1.75 GB), `-2B` (4.55 GB), `-4B` (9.32 GB), all
+  Apache-2.0. Only the 0.8B was downloaded by the build (the others would pass the 60 GB
+  budget); choosing a larger one in the Lab downloads it then, with its size shown first.
+- **GGUF export is ours, not Unsloth's.** Unsloth's `save_pretrained_gguf` on Windows fetches
+  a prebuilt llama.cpp into the home folder and may install Git, CMake and Visual Studio build
+  tools through winget. That breaks "leave the rest of the machine alone", so the pipeline
+  saves merged safetensors and runs llama.cpp's own `convert_hf_to_gguf.py` (from the source
+  archive of tag `b12977`, the same release as the binaries; SHA-256
+  `15250a19...7c7b74` pinned in `lab/common/fetch_converter.py`) and then `llama-quantize.exe`.
+  The converter runs in the training environment under transformers 5.18 (its own
+  requirements file pins 4.57.6, which cannot load Qwen3.5); measured: it converts the tuned
+  0.8B correctly and the result answers through llama-server with the taught habit.
+- **No telemetry:** `UNSLOTH_DISABLE_STATISTICS=1`, `HF_HUB_DISABLE_TELEMETRY=1`,
+  `DO_NOT_TRACK=1` and no experiment tracker (`report_to="none"`).
+- **Unsloth Studio (asked in the brief):** it is a ready-made local web UI for the same job,
+  labelled beta, with its own installer that sets up its own environment. Linking out to it
+  would not serve this build better than the form in Saraswati: it would be a second
+  installation with a second copy of PyTorch (several GB), outside the job runner (no
+  exclusive-GPU step, no memory cap, no "Add to models"), and the scripted pipeline is needed
+  for the tests either way. It stays a reasonable thing to install by hand for experiments
+  the form does not cover (vision fine-tunes, dataset recipes). Not installed.
+
+## D-022: Heretic, pinned and kept at arm's length (2026-12-14)
+
+- **Installed:** `heretic-llm==2.1.0` from PyPI (released 2026-11-08, AGPL-3.0-or-later), in
+  its own environment `lab/heretic` because it needs `datasets` 5.x and Unsloth needs below 5.
+  With `torch 2.14.1+cu130`; Heretic's own project file points at the CPU build of torch.
+- **The upstream repository** (`p-e-w/heretic`) was archived on 2026-11-28; the author's
+  closing note names no successor. Forks exist; none is designated and no successor package
+  is on PyPI (`docs/research/lab.md` E.7). **Nothing was switched**: if a maintained fork is
+  wanted later, that is the owner's decision.
+- **Arm's length:** Saraswati starts Heretic as a separate process (`lab/heretic/run_heretic.py`
+  calls its published entry point) and contains none of its code. The preset files
+  (`config.terse.toml` and others) are not in the PyPI package; `saraswati lab setup heretic`
+  downloads them from the `v2.1.0` tag into a git-ignored folder with pinned SHA-256 values,
+  so no AGPL file is committed here either.
+- **Unattended route:** Heretic has no batch flag, but every question is skipped when its
+  setting is given: `--checkpoint-action restart --model-action save --save-directory ...
+  --export-strategy merge`. The one question that cannot sensibly be fixed in advance is
+  "which trial do you want to use?": Heretic's own unattended option (`--trial-index 0`) takes
+  the most extreme trial. The launcher answers that question itself by replacing the prompt
+  function with one that picks the trial closest to "best at everything" among the trade-offs
+  offered (each score scaled across the offered trials). Any other question stops the run.
+- **Never upload:** the action is fixed to "save"; Hugging Face token variables are removed
+  from Heretic's environment and its Hugging Face folder is Saraswati's own
+  (`~/.saraswati/lab/hf`), which holds no token; upload needs a token.
+- **The default preset removes refusals.** It is offered because the brief asks for it, last
+  in the list, with a plain warning. The result is labelled "modified" wherever the model
+  appears. It changes nothing about safety on this PC: the permission layer treats every model
+  as untrusted, which is exactly the case this was designed for.
+
+## D-023: Lab jobs run under a separate supervisor process (2026-12-14)
+
+- **Need:** a job takes minutes to hours and must survive closing the app, and its status
+  must be recoverable after a restart.
+- **Choice:** `saraswati lab supervise <job>` is a detached process that runs the job's steps
+  in order (`jobs.rs`), appends everything to `~/.saraswati/lab/jobs/<id>/job.log`, and writes
+  progress to SQLite. The app, server and CLI only read. A job whose supervisor is gone is
+  shown as `interrupted`. Cancel stops the supervisor and everything it started, identified
+  by process id plus start time.
+- **Exclusive GPU:** the first step unloads Saraswati's own chat models (never another
+  program's), waits for the memory to come back, and refuses to start if less is free than
+  the job needs. While a job runs, chat refuses to load a model and says why.
+- **Memory cap:** the job may use the free memory minus 1 GB, set with
+  `torch.cuda.set_per_process_memory_fraction`. Measured on this PC: with a 5% cap a 2 GiB
+  allocation raises an out-of-memory error. Without a cap the Windows driver lets a process
+  spill into shared system memory, which does not fail but makes the whole desktop crawl.
+- **Alternative not taken:** running jobs inside the server process (simpler, but a job dies
+  with the app).

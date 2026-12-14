@@ -1,0 +1,41 @@
+# Saraswati Lab: the fine-tuning environment (Unsloth). Created by `saraswati lab setup finetune`,
+# which runs `uv sync --frozen` here. Versions are pinned on purpose; the reasons and sources are
+# in docs/research/lab.md (sections A and B) and docs/DECISIONS.md D-021.
+[project]
+name = "saraswati-lab-finetune"
+version = "0.1.0"
+description = "LoRA fine-tuning with Unsloth for Saraswati's Lab"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  # unsloth requires torch<2.15; the CUDA 13.0 build is the one with RTX 50-series support
+  # that also has Windows wheels for xformers.
+  "torch==2.14.1",
+  "torchvision==0.29.1",
+  "unsloth==2026.12.8",
+  "unsloth_zoo==2026.12.6",
+  "transformers==5.18.0",
+  "trl==1.19.0",
+  "peft==0.22.0",
+  "datasets==4.8.5",
+  "huggingface-hub>=1.32,<2",
+  "bitsandbytes==0.51.0",
+  # 0.0.36 depends on a package that is an empty placeholder on PyPI.
+  "xformers==0.0.35",
+  # torch 2.14 needs triton 3.8; left unpinned it resolves to 3.9 (for torch 2.15).
+  "triton-windows>=3.8.0.post28,<3.9; sys_platform == 'win32'",
+  # for llama.cpp's convert_hf_to_gguf.py, which runs in this environment
+  "sentencepiece>=0.2.0",
+  "protobuf",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
