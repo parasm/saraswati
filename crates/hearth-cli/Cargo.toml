@@ -1,0 +1,18 @@
+[package]
+name = "hearth-cli"
+description = "The `hearth` binary: doctor, probe, models, chat, bench, serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "hearth"
+path = "src/main.rs"
+
+[dependencies]
+hearth-core = { path = "../hearth-core" }
+hearth-server = { path = "../hearth-server" }
