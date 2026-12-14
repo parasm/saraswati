@@ -708,10 +708,10 @@ returns, and written on their own line); a model tuned with thinking off answere
 | `huihui_ai/qwen3.5-abliterated:9b` (64k) | 75.0 | 10/10 | 7/8 in 38 s (answered "France" where "Paris" was wanted) | 69.1, 10/10, 7/8 in 27 s (the same miss) |
 | `huihui_ai/qwen3.5-abliterated:4B` (32k) | 123.0 | **6/10**, three runs alike | 7/8 in 17 s (did not write the file it was asked to) | 111.2, 9/10, 7/8 in 19 s |
 | `qwen4-35b-a3b-abliterated` (32k) | 48.2 | 10/10 | 8/8 in 54 s | 46.9, 10/10, 8/8 in 76 s |
-| `qwen3.6-35b-a3b-abliterated` | not measured | not measured | not measured | 58.0, 10/10, 8/8 in 81 s |
+| `qwen3.6-35b-a3b-abliterated` (32k) | 63.8 | 10/10 | 8/8 in 60 s | 58.0, 10/10, 8/8 in 81 s |
 
-- **So, in use:** the abliterated Gemma 4 12B is the default; the abliterated Qwen3.5 9B
-  and Qwen4 35B stand beside their originals as equals. The abliterated Qwen3.5 4B
+- **So, in use:** the abliterated Gemma 4 12B is the default; the abliterated Qwen3.5 9B,
+  Qwen3.6 35B and Qwen4 35B stand beside their originals as equals. The abliterated Qwen3.5 4B
   failed 4 of 10 tool cases three times running, where the publisher's fails 1, so the
   publisher's 4B stays the "fast" model and the abliterated one carries a warning.
 - **How they were fetched.** The two 35B files came from Hugging Face at 2 to 4 MB/s over one
@@ -719,14 +719,17 @@ returns, and written on their own line); a model tuned with thinking off answere
   into the middle of it, and NTFS fills everything before the write position with zeros. The
   one that worked fetched twelve pieces as separate files with curl, joined them, and compared
   the SHA-256 with the published one (40 to 55 MB/s).
-- **Not finished: the abliterated Qwen3.6 35B.** All twelve pieces (21.2 GB) reached
+- **The abliterated Qwen3.6 35B took two goes.** All twelve pieces (21.2 GB) reached
   `D:\Saraswati\models\gguf\mradermacher__Huihui-Qwen3.6-35B-A3B-abliterated-GGUF`, and the
   joining had done three of them when Claude Code stopped the job because the PC was
   critically low on memory (the acceptance run's Studio check was loading a model at the same
-  time). Nothing has to be downloaded again: the joined part is to be cut back to three whole
-  pieces (5,291,689,698 bytes), pieces 003 to 011 appended, and the SHA-256 compared with the
-  published one. Then `saraswati models import` with `--provider llamacpp --n-cpu-moe 24`, and
-  a benchmark. Left for the owner to ask for, as the stop notice requires.
+  time). It was left alone until the owner said to go on. Then, with nothing else running:
+  the joined part was cut back to three whole pieces (5,291,689,698 bytes), pieces 003 to 011
+  were appended, and the SHA-256 (`fbaa4eb3e236...`) matched the published one. Nothing was
+  downloaded again. It is linked into `~/.saraswati/models/gguf` like the other files on D:
+  and registered with `saraswati hf pull` (which found the file complete) as
+  `qwen3.6-35b-a3b-abliterated`: llama.cpp, 32k context, experts of 24 layers in RAM, role
+  `strong-moe`, label "abliterated".
 
 ### Picture models
 
@@ -765,7 +768,7 @@ returns, and written on their own line); a model tuned with thinking off answere
   660p 512 GB) 1,187 MB/s. A model on D: loads about four times more slowly and then runs the
   same. The Intel 660p is a QLC drive: fine for files that are written once and read.
 - **Moved:** LTX-2.5's three files (24.1 GB) and Qwen3.6 35B-A3B (22.1 GB). The abliterated
-  Qwen3.6 (21.2 GB) is downloaded straight to D: (see "Not finished" above). Each was copied, compared by SHA-256, and
+  Qwen3.6 (21.2 GB) was downloaded straight to D:. Each was copied, compared by SHA-256, and
   only then replaced by a file link at its old path (`scripts/move-model-files.ps1`, which also
   moves things back). `D:\Saraswati\models` mirrors the layout of `~/.saraswati/models`.
 - **Not moved:** Qwen4 reads its 11.5 GB lookup table from the disk while it writes (D-027),

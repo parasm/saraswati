@@ -1,14 +1,12 @@
 # Progress
 
 > **Resume here:** the build is finished and has been extended three times since. The newest round
-> (2026-12-14, last entry below) added Stable Diffusion 3.5 Large, abliterated chat builds as the
-> defaults, big files on D:, and the "How it works" tab. **Two things from it are open, both stopped
-> when the PC ran low on memory and both waiting for the owner's go-ahead:** (1) `scripts/accept.sh all`
-> passed checks 1 to 19 on this build and never reached 20 (studio) and 21 (comfyui): run
-> `scripts/accept.sh studio comfyui` with nothing else heavy running; (2) the abliterated Qwen3.6 35B is
-> on D: as pieces, to be joined, verified, registered and benchmarked (DECISIONS D-029, "Not finished").
-> Read `docs/FINAL_REPORT.md` first (sections 7 to 9 are the additions). Still needing the owner: looking
-> at the app and a clip on the real screen and phone, EXPO in the BIOS.
+> (2026-12-14, last two entries below) added Stable Diffusion 3.5 Large, abliterated chat builds as
+> the defaults, big files on D:, and the "How it works" tab. Nothing from it is open: the two jobs that
+> were stopped when the PC ran low on memory (acceptance checks 20 and 21, and the abliterated Qwen3.6
+> 35B) were finished when the owner said to go on. All 21 acceptance checks have passed on this build,
+> in two runs. Read `docs/FINAL_REPORT.md` first (sections 7 to 9 are the additions). Still needing
+> the owner: looking at the app and a clip on the real screen and phone, EXPO in the BIOS.
 
 Append-only below. Newest entries at the bottom.
 
@@ -724,3 +722,64 @@ picture made in 6 s: C:\Users\paras\.saraswati\studio\2e2cecb4-e979-4360-9d5b-79
   third-party "uncensored" picture models were installed (D-029 gives the reason).
 - The "How it works" page on a real phone.
 - An abliterated Bonsai 2 27B: none was found.
+
+---
+
+## 2026-12-14, the two stopped jobs, finished
+
+The owner said to go on. Each job was run by itself, with nothing else heavy in memory.
+
+**The abliterated Qwen3.6 35B.** Nothing was downloaded again. The half-joined file was cut
+back to three whole pieces, the other nine appended, and the whole file hashed:
+
+```
+free RAM GB: 17.9 of 31.1                                   (before starting)
+hashed the first 5.29 GB
+appended piece 3 ... appended piece 11
+ok Huihui-Qwen3.6-35B-A3B-abliterated.Q4_K_M.gguf: 21.17 GB joined in 216 s, sha256 fbaa4eb3e236... matches the published one
+```
+
+The file stays on D:, with a file link at
+`~/.saraswati/models/gguf/mradermacher__Huihui-Qwen3.6-35B-A3B-abliterated-GGUF`, as the other
+files on D: have. `saraswati hf pull` found it complete and registered it:
+
+```
+already downloaded 100.0%  21.17 of 21.17 GB
+registered as `qwen3.6-35b-a3b-abliterated` (llamacpp)
+qwen3.6-35b-a3b-abliterated  llamacpp    21.2 GB -        -             32768 strong-moe [abliterated]
+```
+
+`saraswati bench qwen3.6-35b-a3b-abliterated`:
+
+```
+qwen3.6-35b-a3b-abliterated: agent tasks 8/8 in 60 s
+qwen3.6-35b-a3b-abliterated @ 32768: load 0.2 s, first token 580 ms, 63.8 tok/s, peak VRAM 11260 MiB, ?% on GPU
+qwen3.6-35b-a3b-abliterated: tool calling 10/10
+```
+
+The publisher's build, same tests: 58.0 tokens/s, 10/10, 8/8 in 81 s. (The "load 0.2 s" is the
+bench's own figure with the model already in memory, as BENCHMARKS.md notes for the 35B rows.)
+
+**Acceptance checks 20 and 21** (`scripts/accept.sh studio comfyui`, 20.3 GB of RAM free at the start):
+
+```
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+PASS  21 comfyui         ComfyUI 0.48.0 (PyTorch 2.14.1+cu130) on 127.0.0.1 only, offline; sees the Studio's files; 16 s PNG 768x768 560787 bytes saraswati-check_00006_.png through its API; chat took the GPU back (2848 to 64 MiB) and it stayed open; stopped
+---
+2 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+With checks 1 to 19 from the earlier run (previous entry), all 21 have passed on this build.
+They passed in two runs, not in one `scripts/accept.sh all`.
+
+Afterwards: no model loaded, the Studio idle, ComfyUI not running, 20.1 GB of RAM free, and
+only the owner's server (and Sauron's bridge) running.
+
+**Changed in the repo:** documents only (BENCHMARKS, DECISIONS D-029, FINAL_REPORT section 9,
+PLAN, README, this file). No code changed, so the installed app is still the same build.
+
+**Not done, or not checked.**
+
+- One `scripts/accept.sh all` from 1 to 21 in a single run on this build.
+- How long the abliterated Qwen3.6 takes to load from D: after a restart (not timed).
+- Everything else in the previous entry's list except its first two items still stands.

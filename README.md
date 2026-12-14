@@ -78,9 +78,9 @@ To update a runtime (Ollama, llama.cpp), unpack the new release over `tools\olla
   which also fetches the second part and the vision file and registers the model with the
   flags it needs. It is already downloaded on this PC.
 - **Abliterated builds** (refusals removed by a third party, not by the publisher) are in the
-  same list, labelled "abliterated". Installed: Gemma 4 12B (the default), Qwen3.5 9B, Qwen3.5 4B
-  and Qwen4 35B-A3B; the publishers' builds are kept beside them. Measured against the
-  originals in `docs/BENCHMARKS.md`: three are as good, the 4B is worse at using tools and its
+  same list, labelled "abliterated". Installed: Gemma 4 12B (the default), Qwen3.5 9B, Qwen3.5 4B,
+  Qwen3.6 35B-A3B and Qwen4 35B-A3B; the publishers' builds are kept beside them. Measured against the
+  originals in `docs/BENCHMARKS.md`: four are as good, the 4B is worse at using tools and its
   card says so. To go back: `saraswati models default gemma4:12b-it-qat`. What a model may do
   on this PC is decided by the rules in "What tools may do", never by the model, and that is
   the same for these builds.
@@ -278,7 +278,7 @@ and C: at about 4,580 MB/s (measured with `winsat`), so a 22 GB model takes abou
 load instead of about 5 s. Once loaded it runs at the same speed. The exception is Qwen4,
 which reads its lookup table from the disk while it writes, so it stays on C:.
 
-On D: now (`D:\Saraswati\models`): LTX-2.5's three files and Qwen3.6 35B, 46 GB together. Removing a moved Studio model in the app deletes the file on D: as well as the link.
+On D: now (`D:\Saraswati\models`): LTX-2.5's three files, Qwen3.6 35B and its abliterated build, 67 GB together. Removing a moved Studio model in the app deletes the file on D: as well as the link.
 Removing a chat model that came from a file only takes it off the list: its file stays where
 it is, on either drive, until you delete it.
 

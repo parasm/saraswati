@@ -90,7 +90,7 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Large, seldom used model files moved to D: behind file links, each copy checked by SHA-256 (`scripts/move-model-files.ps1`, DECISIONS D-029)
 - [x] Stable Diffusion 3.5 Large in the Studio, the newest and best Stable Diffusion there is (DECISIONS D-029)
 - [x] Abliterated builds of Gemma 4 12B, Qwen3.5 9B, Qwen3.5 4B and Qwen4 35B installed, benchmarked and used where they measured as good; the publishers' builds kept (DECISIONS D-029)
-- [ ] Abliterated Qwen3.6 35B: downloaded to D: in pieces; join, verify, register and benchmark (stopped when the PC ran low on memory; needs the owner's go-ahead)
-- [ ] `scripts/accept.sh all` on this build: checks 1 to 19 passed, 20 (studio) and 21 (comfyui) were not reached before the run was stopped (same reason; needs the owner's go-ahead)
+- [x] Abliterated Qwen3.6 35B: downloaded to D: in pieces, joined, SHA-256 equal to the published one, registered, benchmarked (the first join was stopped when the PC ran low on memory; finished when the owner said to go on)
+- [x] Acceptance on this build, in two runs: `scripts/accept.sh all` passed checks 1 to 19 before it was stopped (same reason); `scripts/accept.sh studio comfyui` passed 20 and 21 when the owner said to go on
 - [x] Picture models: nothing to abliterate, and no filter is added; said so in the README and D-029
 - [x] "How it works" tab: the setup explained in plain words with diagrams and live readings

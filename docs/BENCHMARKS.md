@@ -221,12 +221,13 @@ The same `saraswati bench` as above: speed, the ten tool cases, the eight multi-
 | `huihui_ai/qwen3.5-abliterated:9b` (64k) | 75.0 | 10/10 | 7/8 in 38 s (answered "France" where "Paris" was wanted) | 69.1, 10/10, 7/8 in 27 s (the same miss) |
 | `huihui_ai/qwen3.5-abliterated:4B` (32k) | 123.0 | **6/10**, three runs alike | 7/8 in 17 s (did not write the file it was asked to) | 111.2, 9/10, 7/8 in 19 s |
 | `qwen4-35b-a3b-abliterated` (32k) | 48.2 | 10/10 | 8/8 in 54 s | 46.9, 10/10, 8/8 in 76 s |
-| `qwen3.6-35b-a3b-abliterated` | not measured | not measured | not measured | 58.0, 10/10, 8/8 in 81 s |
+| `qwen3.6-35b-a3b-abliterated` (32k) | 63.8 | 10/10 | 8/8 in 60 s | 58.0, 10/10, 8/8 in 81 s |
 
-- Gemma 4 12B, Qwen3.5 9B and Qwen4 lose nothing that these tests can see, so the abliterated
-  builds are the ones in use (Gemma 4 is the default).
-- The abliterated Qwen3.6 35B is not installed yet: its file was downloaded to D: in twelve
-  pieces, and the PC ran low on memory while they were being joined (D-029).
+- Gemma 4 12B, Qwen3.5 9B, Qwen3.6 35B and Qwen4 lose nothing that these tests can see, so the
+  abliterated builds are the ones in use (Gemma 4 is the default).
+- The abliterated Qwen3.6 35B runs from D: (its file was downloaded there). Loaded, it peaked
+  at 11,260 MiB of the card. Its pieces were joined in a second go, after the PC ran low on
+  memory during the first (D-029).
 - Qwen3.5 4B does lose something: two of its tool calls come out malformed (Ollama rejects
   them), it used `launch_app` where `open` was wanted (so does the publisher's), and it
   called a tool when none was needed. The publisher's 4B stays the "fast" model; the
