@@ -14,6 +14,12 @@ const TIER_TEXT: Record<string, { label: string; cls: string; note: string }> = 
   never: { label: 'never', cls: 'badge-bad', note: 'Refused outright.' },
 };
 
+/**
+ * Tools whose "always allow" is remembered per application or per action, never for the tool as
+ * a whole. The API does not say which tools these are, so they are named here.
+ */
+const SCOPED: Record<string, string> = { launch_app: 'app', sauron__run_action: 'action' };
+
 export function ToolsScreen() {
   const tools = useLoad<ToolsResponse>(() => api<ToolsResponse>('/tools'));
   const data = tools.data;
@@ -134,7 +140,12 @@ export function ToolsScreen() {
                           Asks every time
                         </span>
                       )}
-                      {tool.tier === 'ask' && tool.always_allow_eligible !== false && (
+                      {tool.tier === 'ask' && tool.always_allow_eligible !== false && SCOPED[tool.name] && (
+                        <span className="hint toolrow-switch" data-testid="always-allow-scoped">
+                          Allowed one {SCOPED[tool.name]} at a time, from its request
+                        </span>
+                      )}
+                      {tool.tier === 'ask' && tool.always_allow_eligible !== false && !SCOPED[tool.name] && (
                         <label className="toolrow-switch">
                           <span className="hint">Always allow</span>
                           <Switch

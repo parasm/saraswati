@@ -203,12 +203,14 @@ test.describe('Saraswati everyday flows', () => {
   });
 
   test('a notice appears when older messages are trimmed to fit the context', async ({ page, backend }) => {
-    await backend.api('/models/settings', { method: 'PUT', body: { name: FAST_MODEL, num_ctx: 2048, think: false } });
+    // A small window, but large enough for one message with the tool descriptions: the server
+    // refuses a turn that cannot fit at all, which is a different message from trimming.
+    await backend.api('/models/settings', { method: 'PUT', body: { name: FAST_MODEL, num_ctx: 4096, think: false } });
     try {
       await openApp(page, backend);
       await newChat(page);
-      const filler = 'The river carries silt from the hills to the plain. '.repeat(55);
-      for (let i = 1; i <= 3; i++) {
+      const filler = 'The river carries silt from the hills to the plain. '.repeat(38);
+      for (let i = 1; i <= 8; i++) {
         await send(page, `Note ${i}: ${filler} Reply with only the word: noted`);
         await waitForReply(page);
         if (await page.getByTestId('context-trimmed').count()) break;
@@ -545,7 +547,8 @@ test.describe('Saraswati everyday flows', () => {
     await programs.getByRole('button', { name: 'Add' }).click();
     await page.getByTestId('save-folders').click();
     await expect.poll(() => saved?.allowed_programs ?? []).toContain('python-test');
-    expect(saved!.read_roots).toHaveLength(1);
+    // The folders are sent along unchanged.
+    expect(saved!.read_roots).toContain(backend.sandbox);
 
     // The approval card for such a tool has Allow and Deny only.
     await newChat(page);
@@ -870,6 +873,9 @@ test.describe('Saraswati without a model', () => {
     await page.getByTestId('nav-tools').click();
     const row = page.locator('[data-testid="tool-row"][data-tool="sauron__run_action"]');
     await expect(row.getByTestId('always-allow-actions')).toContainText('sauron:reload');
+    // There is no switch for the whole tool: the mark is per action.
+    await expect(row.getByTestId('always-allow')).toHaveCount(0);
+    await expect(row.getByTestId('always-allow-scoped')).toContainText('one action at a time');
     await row.getByRole('button', { name: 'Stop always allowing sauron:reload' }).click();
     await expect.poll(() => marks).toEqual([{ tool: 'sauron__run_action:sauron:reload', allow: false }]);
     await page.unrouteAll({ behavior: 'ignoreErrors' });

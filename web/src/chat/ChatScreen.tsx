@@ -151,6 +151,8 @@ export function ChatScreen({ id, layout, phone }: { id: string | null; layout: L
       activeId={id}
       onOpen={(next) => {
         navigate('chat', next);
+        // Also when it is the conversation already open: the panel has done its job.
+        setDrawer(false);
         requestFocus('composer');
       }}
       onNew={() => {

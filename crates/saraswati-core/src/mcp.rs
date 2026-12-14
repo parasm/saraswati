@@ -101,8 +101,13 @@ pub struct McpManager {
 pub fn sauron_bridge_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let name = if cfg!(windows) { "saraswati-sauron-bridge.exe" } else { "saraswati-sauron-bridge" };
-    let candidate = exe.parent()?.join(name);
-    candidate.is_file().then_some(candidate)
+    let folder = exe.parent()?;
+    // Beside the running program, or (installed layout, tool in `bin`) one folder up.
+    [Some(folder), folder.parent()]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 /// `mcp.json` plus the servers Saraswati ships itself. A person's own `sauron` entry wins.

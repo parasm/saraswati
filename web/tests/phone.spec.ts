@@ -129,6 +129,10 @@ test.describe('Saraswati on a phone', () => {
     await page.getByTestId('conversation-row').filter({ hasText: 'Phone notes' }).locator('.convrow-main').tap();
     await expect(page.getByTestId('conversation-search')).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`#/chat/${made.id}$`));
+    // Tapping the conversation that is already open closes the panel too.
+    await page.getByTestId('open-list').tap();
+    await page.getByTestId('conversation-row').filter({ hasText: 'Phone notes' }).locator('.convrow-main').tap();
+    await expect(page.getByTestId('conversation-search')).toBeHidden();
 
     // One sheet holds the model, the system prompt and the tools.
     await expect(page.getByTestId('model-picker')).toHaveCount(0);

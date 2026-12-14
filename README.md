@@ -34,7 +34,7 @@ address. It is plain HTTP inside your home network, so use it on a network you t
 router gives this PC a new address, restart Saraswati and scan again.
 
 The `saraswati` command is at `target\release\saraswati.exe` in this folder and, after a release,
-at `%LOCALAPPDATA%\Programs\Saraswati\saraswati.exe`. Check the setup any time with `saraswati doctor`.
+at `%LOCALAPPDATA%\Programs\Saraswati\bin\saraswati.exe` (the app itself is `Saraswati.exe` one folder up; they cannot share a folder because Windows file names ignore case). Check the setup any time with `saraswati doctor`.
 
 ## Update (release to "prod")
 

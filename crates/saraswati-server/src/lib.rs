@@ -60,6 +60,10 @@ pub fn find_web_dir() -> Option<PathBuf> {
         && let Some(dir) = exe.parent()
     {
         candidates.push(dir.join("web"));
+        // Installed layout: the command-line tool lives in `bin` under the app's folder.
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("web"));
+        }
     }
     if let Some(project) = saraswati_core::settings::project_dir() {
         candidates.push(project.join("web").join("dist"));

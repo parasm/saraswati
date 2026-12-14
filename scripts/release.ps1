@@ -9,7 +9,9 @@
 # What it does, in order:
 #   1. builds the web UI (web\dist), the Rust workspace (target\release) and the Tauri shell
 #      with its installer (app\src-tauri\target\release\bundle\nsis);
-#   2. copies the app to %LOCALAPPDATA%\Programs\Saraswati (no admin rights, no registry changes);
+#   2. copies the app to %LOCALAPPDATA%\Programs\Saraswati (no admin rights, no registry changes).
+#      The app is Saraswati.exe; the command-line tool is bin\saraswati.exe. They cannot share a
+#      folder: Windows file names ignore case, so one would overwrite the other;
 #   3. writes %USERPROFILE%\.saraswati\install.json so the installed app finds tools\ and the project;
 #   4. creates or refreshes "Saraswati" shortcuts on the Desktop and in the Start menu;
 #   5. runs `git push` if this repo has a remote. It never commits for you: uncommitted changes
@@ -75,11 +77,24 @@ try {
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit(5000) | Out-Null
     }
-    New-Item -ItemType Directory -Force $installDir | Out-Null
+    $binDir = Join-Path $installDir 'bin'
+    New-Item -ItemType Directory -Force $installDir, $binDir | Out-Null
+    # Leftovers from the first version of this script, which put the tools beside the app.
+    foreach ($old in @('saraswati-mcp-test.exe')) {
+        $stale = Join-Path $installDir $old
+        if (Test-Path $stale) { Remove-Item $stale -Force }
+    }
     Copy-Item $shellExe $installedExe -Force
     foreach ($tool in @('saraswati.exe', 'saraswati-sauron-bridge.exe', 'saraswati-mcp-test.exe')) {
         $source = Join-Path $root "target\release\$tool"
-        if (Test-Path $source) { Copy-Item $source (Join-Path $installDir $tool) -Force }
+        if (Test-Path $source) { Copy-Item $source (Join-Path $binDir $tool) -Force }
+    }
+    # The Sauron bridge is looked for beside whichever program is running, so the app gets a copy too.
+    $bridge = Join-Path $root 'target\release\saraswati-sauron-bridge.exe'
+    if (Test-Path $bridge) { Copy-Item $bridge (Join-Path $installDir 'saraswati-sauron-bridge.exe') -Force }
+    # Guard against the two ever colliding again: the installed app must be the app.
+    if ((Get-FileHash $installedExe).Hash -ne (Get-FileHash $shellExe).Hash) {
+        throw "The installed $installedExe is not the desktop app. Nothing else was changed; please report this."
     }
     $webTarget = Join-Path $installDir 'web'
     if (Test-Path $webTarget) { Remove-Item $webTarget -Recurse -Force }
@@ -91,7 +106,7 @@ try {
         project_dir  = $root
         tools_dir    = (Join-Path $root 'tools')
         installed_at = (Get-Date).ToString('s')
-        version      = (& (Join-Path $installDir 'saraswati.exe') --version)
+        version      = (& (Join-Path $binDir 'saraswati.exe') --version)
     }
     # Written without a byte-order mark so any JSON reader accepts it.
     [System.IO.File]::WriteAllText((Join-Path $dataDir 'install.json'), ($record | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
@@ -126,6 +141,7 @@ try {
 
     Step 'Done'
     Write-Host "Installed: $installedExe"
+    Write-Host "Command-line tool: $(Join-Path $binDir 'saraswati.exe')"
     $installer = Get-ChildItem (Join-Path $root 'app\src-tauri\target\release\bundle\nsis') -Filter '*setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($installer) { Write-Host "Installer for other PCs: $($installer.FullName)" }
     Write-Host 'Open Saraswati from the Desktop shortcut or the Start menu.'

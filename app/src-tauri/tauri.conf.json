@@ -19,7 +19,7 @@
     "shortDescription": "Local models on your own GPU",
     "resources": {
       "../../web/dist/": "web/",
-      "../../target/release/saraswati.exe": "saraswati.exe",
+      "../../target/release/saraswati.exe": "bin/saraswati.exe",
       "../../target/release/saraswati-sauron-bridge.exe": "saraswati-sauron-bridge.exe"
     },
     "windows": {

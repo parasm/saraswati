@@ -293,3 +293,18 @@ not installed).
 - **Cost:** the workspace forbids `unsafe`; this function is the single, commented exception.
 - **Alternative:** starting runtimes through an intermediate shell or `Start-Process`, which
   avoids `unsafe` but loses the direct process id that the stop logic relies on.
+
+## D-018: The app and the command-line tool live in different folders (2026-12-14)
+
+- **What went wrong:** the first `release.ps1` copied the desktop app to `Saraswati.exe` and
+  the command-line tool to `saraswati.exe` in the same folder. Windows file names ignore
+  case, so the tool overwrote the app and the shortcut opened a console that printed help
+  and closed. The owner's first release run hit this.
+- **Choice:** the app is `%LOCALAPPDATA%\Programs\Saraswati\Saraswati.exe`; the tools are in
+  `bin\` beneath it (`saraswati.exe`, `saraswati-sauron-bridge.exe`, `saraswati-mcp-test.exe`).
+  The tool finds the web UI and the bridge one folder up. The installer bundle uses the same
+  layout. `release.ps1` now compares the installed app's hash with the built one and stops if
+  they differ.
+- **Verified:** after the fix the installed `Saraswati.exe` has the shell's hash; started
+  once, it showed a window titled "Saraswati", served the UI on 127.0.0.1:7777 only, and
+  connected the Sauron bridge.
