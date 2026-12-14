@@ -39,7 +39,31 @@ check_build() {
   MSG="release build, tests, fmt, clippy and web build are clean"
 }
 
-check_probe()          { MSG="not implemented yet (Phase 1)"; return $NOT_YET; }
+# Reads JSON on stdin and prints the value of a JavaScript expression over it (`d` is the document).
+jq_js() {
+  node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); const v = eval(process.argv[1]); console.log(typeof v === "object" ? JSON.stringify(v) : String(v));' "$1"
+}
+
+check_probe() {
+  local json smi name_smi total_smi name_probe total_probe
+  command -v node >/dev/null || { MSG="node is not installed (tools/node)"; return 1; }
+  json="$(hearth probe --json)" || { MSG="hearth probe --json failed"; return 1; }
+  smi="$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | head -1 | tr -d '\r')" \
+    || { MSG="nvidia-smi failed"; return 1; }
+  name_smi="$(printf '%s' "$smi" | cut -d, -f1 | sed 's/^ *//; s/ *$//')"
+  total_smi="$(printf '%s' "$smi" | cut -d, -f2 | tr -d ' ')"
+  name_probe="$(printf '%s' "$json" | jq_js 'd.gpus.find(g => g.source === "nvml").name' | tr -d '\r')"
+  total_probe="$(printf '%s' "$json" | jq_js 'Math.round(d.gpus.find(g => g.source === "nvml").vram_total_bytes / 1048576)' | tr -d '\r')"
+  echo "nvidia-smi: name=[$name_smi] total=[$total_smi] MiB"
+  echo "hearth:     name=[$name_probe] total=[$total_probe] MiB"
+  if [ -z "$name_smi" ] || [ "$name_probe" != "$name_smi" ]; then
+    MSG="GPU name differs: hearth '$name_probe' vs nvidia-smi '$name_smi'"; return 1
+  fi
+  if [ "$total_probe" != "$total_smi" ]; then
+    MSG="VRAM differs: hearth $total_probe MiB vs nvidia-smi $total_smi MiB"; return 1
+  fi
+  MSG="$name_probe, $total_probe MiB: same as nvidia-smi"
+}
 check_runtime()        { MSG="not implemented yet (Phase 3)"; return $NOT_YET; }
 check_gpu()            { MSG="not implemented yet (Phase 3)"; return $NOT_YET; }
 check_chat()           { MSG="not implemented yet (Phase 4)"; return $NOT_YET; }

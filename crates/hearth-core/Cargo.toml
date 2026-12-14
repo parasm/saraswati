@@ -10,3 +10,21 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+async-trait = "0.1.92"
+bytes = "1.12.2"
+chrono = "0.4.46"
+dirs = "7.0.0"
+futures-util = "0.3.34"
+jsonschema = "0.66.0"
+nvml-wrapper = "0.13.0"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sysinfo = "0.38.4"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["full"] }
+tokio-util = "0.7.20"
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4"] }

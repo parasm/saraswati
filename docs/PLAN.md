@@ -7,14 +7,14 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Detect OS, shell, graphical session, admin needs, installed tools
 - [x] Git repo, workspace skeleton, `docs/` state files, `CLAUDE.md`
 - [x] `scripts/accept.sh` with every section-8 check present (failing or skipped)
-- [ ] Done when: empty workspace builds and `accept.sh v1` prints one line per check
+- [x] Done when: empty workspace builds and `accept.sh v1` prints one line per check
 
 ## Phase 1: profile the machine
-- [ ] Measure CPU, RAM, GPUs, GPU processes, disks, OS, session
-- [ ] Cross-check with `llmfit`
-- [ ] `hearth probe [--json]` in `hearth-core`
-- [ ] `docs/HARDWARE_REPORT.md` with a plain-English verdict
-- [ ] Done when: `hearth probe --json` agrees with the system tools
+- [x] Measure CPU, RAM, GPUs, GPU processes, disks, OS, session
+- [x] Cross-check with `llmfit`
+- [x] `hearth probe [--json]` in `hearth-core`
+- [x] `docs/HARDWARE_REPORT.md` with a plain-English verdict
+- [x] Done when: `hearth probe --json` agrees with the system tools
 
 ## Phase 2: survey the landscape and choose models
 - [ ] `docs/LANDSCAPE.md`: runtimes, quantization, runtime levers, model families

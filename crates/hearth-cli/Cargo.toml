@@ -14,5 +14,8 @@ name = "hearth"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
 hearth-core = { path = "../hearth-core" }
 hearth-server = { path = "../hearth-server" }
+serde_json = "1.0.157"
