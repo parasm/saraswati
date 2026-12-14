@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod app;
 pub mod bench;
+pub mod bench_agent;
 pub mod catalog;
 pub mod direct;
 pub mod mcp;

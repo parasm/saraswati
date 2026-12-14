@@ -99,6 +99,12 @@ pub struct BenchArgs {
     /// Context sizes for the speed test, comma-separated (default: 8192 and the model's own setting).
     #[arg(long, value_delimiter = ',')]
     pub ctx: Vec<u32>,
+    /// Skip the multi-step agent tasks (speed and the ten tool cases only).
+    #[arg(long)]
+    pub no_agent: bool,
+    /// Run only the multi-step agent tasks.
+    #[arg(long)]
+    pub agent_only: bool,
     /// Print the stored results as Markdown tables and exit.
     #[arg(long)]
     pub report: bool,
@@ -505,7 +511,12 @@ pub async fn bench(app: Arc<Saraswati>, args: BenchArgs) -> Result<i32> {
         return Ok(0);
     }
     if args.report {
-        print!("{}", saraswati_core::bench::render_markdown(&app.store.list_benchmarks(None)?));
+        let rows = app.store.list_benchmarks(None)?;
+        print!("{}", saraswati_core::bench::render_markdown(&rows));
+        let agent = saraswati_core::bench_agent::render_markdown(&rows);
+        if !agent.is_empty() {
+            print!("\n{agent}");
+        }
         return Ok(0);
     }
     app.ensure_ollama().await?;
@@ -544,6 +555,30 @@ pub async fn bench(app: Arc<Saraswati>, args: BenchArgs) -> Result<i32> {
         } else {
             contexts
         };
+        if !args.no_agent {
+            match saraswati_core::bench_agent::agent_bench(&app, name, |step| eprintln!("[bench] {step}"))
+                .await
+            {
+                Ok(report) => {
+                    if !args.json {
+                        println!(
+                            "{name}: agent tasks {}/{} in {:.0} s",
+                            report.passed, report.total, report.seconds
+                        );
+                        for task in report.tasks.iter().filter(|t| !t.passed) {
+                            println!("  failed {}: {}", task.id, task.note);
+                        }
+                    }
+                }
+                Err(e) => {
+                    failed += 1;
+                    eprintln!("[bench] {name} agent tasks failed: {e}");
+                }
+            }
+        }
+        if args.agent_only {
+            continue;
+        }
         match saraswati_core::bench::bench_model(&app, name, &contexts, |step| eprintln!("[bench] {step}"))
             .await
         {

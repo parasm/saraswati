@@ -84,6 +84,17 @@ test.describe('Saraswati everyday flows', () => {
     await expect(page.getByTestId('conversation-search')).toBeFocused();
     await page.keyboard.press('Control+n');
     await expect(page.getByTestId('composer')).toBeFocused();
+    // Menus work from the keyboard: Enter opens, the arrows move, Esc closes and gives focus back.
+    await page.getByTestId('model-picker').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('model-menu')).toBeVisible();
+    await expect(page.locator('[data-testid="model-option"][aria-selected="true"]')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[data-testid="model-option"][aria-selected="true"]')).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('model-menu')).toBeHidden();
+    await expect(page.getByTestId('model-picker')).toBeFocused();
+
     await page.keyboard.press('Alt+2');
     await expect(page.getByTestId('models-screen')).toBeVisible();
     await page.getByTestId('nav-lab').click();
@@ -152,6 +163,22 @@ test.describe('Saraswati everyday flows', () => {
     const detail = await backend.api<{ conversations: { id: string }[] }>('/conversations');
     const stored = await backend.api<{ messages: { role: string }[] }>(`/conversations/${detail.conversations[0]!.id}`);
     expect(stored.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+  });
+
+  test('stopping while a tool call waits for approval cancels the call', async ({ page, backend }) => {
+    await openApp(page, backend);
+    await newChat(page);
+    await send(page, 'Use the write_file tool to write the word hello to stop-test.txt (relative path stop-test.txt).');
+    const card = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
+    await expect(card).toHaveAttribute('data-state', 'waiting', { timeout: 120_000 });
+    await expect(page.getByTestId('nav-chat')).toContainText('1');
+
+    await page.getByTestId('stop').click();
+    await expect(page.getByTestId('send')).toBeVisible({ timeout: 30_000 });
+    await expect(card).toHaveAttribute('data-state', 'denied');
+    await expect(card.getByTestId('tool-state')).toHaveText('Cancelled');
+    await expect(card.getByTestId('tool-allow')).toHaveCount(0);
+    expect(filesUnder(backend.outDir).filter((f) => f.includes('stop-test'))).toEqual([]);
   });
 
   test('a failed turn shows a banner, and Try again sends the message', async ({ page, backend }) => {
@@ -376,29 +403,57 @@ test.describe('Saraswati everyday flows', () => {
     await expect(card).toBeVisible();
   });
 
-  test('at 300% on a 1080p screen the layout collapses and stays usable', async ({ page, backend }) => {
+  test('no screen overflows sideways at laptop, medium and television sizes', async ({ page, backend }) => {
     await backend.api('/conversations', { body: { title: 'Evening raga list' } });
-    await page.setViewportSize({ width: 1920, height: 1080 });
     await openApp(page, backend);
-    await page.getByTestId('nav-settings').click();
-    await page.getByTestId('scale-300').click();
-    await expect(page.locator('html')).toHaveAttribute('data-layout', 'compact');
+    await newChat(page);
+    await send(page, 'Give me a markdown table with 6 columns and 3 rows of made-up river data, then a code block with one very long line of 200 characters.');
+    await waitForReply(page);
 
-    for (const screen of ['models', 'machine', 'tools', 'settings', 'chat'] as const) {
-      await page.getByTestId(`nav-${screen}`).click();
-      // Nothing may be wider than the window: no sideways scrolling of the page.
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${screen} overflows sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+    /** Sideways overflow, in px, of the page and of every scrolling region on it. */
+    const overflow = () =>
+      page.evaluate(() => {
+        const out: Record<string, number> = { page: document.documentElement.scrollWidth - window.innerWidth };
+        for (const selector of ['.nav', '.convlist', '.thread-head', '.thread-scroll', '.thread-foot', '.screen']) {
+          const el = document.querySelector(selector);
+          if (el) out[selector] = el.scrollWidth - el.clientWidth;
+        }
+        return out;
+      });
+
+    const sizes: { width: number; height: number; scale: number; layout: string }[] = [
+      { width: 1280, height: 720, scale: 100, layout: 'wide' },
+      { width: 1280, height: 720, scale: 150, layout: 'medium' },
+      { width: 1440, height: 900, scale: 200, layout: 'compact' },
+      { width: 1920, height: 1080, scale: 300, layout: 'compact' },
+    ];
+    for (const size of sizes) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.getByTestId('nav-settings').click();
+      await page.getByTestId(`scale-${size.scale}`).click();
+      await expect(page.locator('html')).toHaveAttribute('data-layout', size.layout);
+      for (const screen of ['models', 'machine', 'tools', 'settings', 'chat'] as const) {
+        await page.getByTestId(`nav-${screen}`).click();
+        await page.waitForTimeout(400);
+        const found = await overflow();
+        for (const [where, px] of Object.entries(found)) {
+          expect(px, `${screen} at ${size.width}x${size.height} ${size.scale}%: ${where} overflows by ${px}px`).toBeLessThanOrEqual(1);
+        }
+      }
+      // Chat stays usable: the message box, Send and the model picker are on screen.
+      await expect(page.getByTestId('composer')).toBeInViewport();
+      await expect(page.getByTestId('send')).toBeInViewport();
+      await expect(page.getByTestId('model-picker')).toBeInViewport();
     }
 
+    // At television size the conversation list is a drawer that Ctrl+K opens.
     await page.keyboard.press('Control+k');
     await expect(page.getByTestId('conversation-search')).toBeFocused();
     await page.getByTestId('conversation-row').filter({ hasText: 'Evening raga list' }).locator('.convrow-main').click();
     await expect(page.getByTestId('conversation-search')).toBeHidden();
-    await expect(page.getByTestId('composer')).toBeVisible();
-    await expect(page.getByTestId('send')).toBeInViewport();
-    await expect(page.getByTestId('model-picker')).toBeInViewport();
+    await expect(page.getByTestId('empty-chat')).toBeVisible();
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId('nav-settings').click();
     await page.getByTestId('scale-100').click();
   });

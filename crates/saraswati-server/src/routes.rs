@@ -880,6 +880,7 @@ async fn turn(
         num_ctx: None,
         temperature: None,
         truncate_from,
+        policy: None,
     };
     let cancel = CancellationToken::new();
     {

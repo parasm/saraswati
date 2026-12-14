@@ -558,3 +558,12 @@
     opacity: 0.35;
   }
 }
+
+.gate-card .brand svg {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.gate-card .brand-name {
+  font-size: 1.875rem;
+}

@@ -284,7 +284,7 @@ function NavStatus() {
     <button type="button" className="nav-status" onClick={() => navigate('machine')} title="Open the Machine screen" data-testid="nav-status">
       <span className="nav-status-row">
         <span className="eyebrow nowrap">GPU</span>
-        <span className="num nowrap">{used != null && total != null ? `${(used / 1e9).toFixed(1)} / ${gbNumber(total / 1e9)}` : error ? 'no reading' : '...'}</span>
+        <span className="num nowrap">{used != null && total != null ? `${(used / 1e9).toFixed(1)} / ${gbNumber(total / 1e9)}` : live || error ? 'no reading' : '...'}</span>
       </span>
       <span className="meter" aria-hidden="true">
         <span className={share != null && share > 92 ? 'bad' : share != null && share > 80 ? 'warn' : 'accent'} style={{ width: `${share ?? 0}%` }} />

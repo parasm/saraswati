@@ -48,6 +48,9 @@ pub struct TurnOptions {
     /// edit-and-resend). Done only once the model is known to be ready, so a failure to start
     /// never costs the person the old reply.
     pub truncate_from: Option<i64>,
+    /// Use this policy instead of the saved one. Only the sandboxed benchmark sets it; a chat
+    /// has no way to.
+    pub policy: Option<crate::permissions::Policy>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -347,8 +350,11 @@ pub async fn run_turn(
     let provider = resolved.provider.clone();
     let num_ctx = options.num_ctx.or(resolved.settings.num_ctx).unwrap_or(crate::app::FALLBACK_NUM_CTX);
     let think = options.think.or(resolved.settings.think);
-    let guard = app.guard()?;
-    let policy = app.settings.policy()?;
+    let policy = match &options.policy {
+        Some(policy) => policy.clone(),
+        None => app.settings.policy()?,
+    };
+    let guard = Arc::new(crate::permissions::Guard::new(&policy));
     let max_steps = options.max_steps.unwrap_or(app.settings.max_steps()?).clamp(1, 32);
 
     let sets = options
@@ -1073,6 +1079,7 @@ mod tests {
             num_ctx: None,
             temperature: None,
             truncate_from: None,
+            policy: None,
         };
         let collector = tokio::spawn(async move {
             let mut events = Vec::new();

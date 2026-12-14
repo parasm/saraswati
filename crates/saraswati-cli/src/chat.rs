@@ -122,6 +122,7 @@ pub async fn run(app: Arc<Saraswati>, args: ChatArgs) -> Result<i32> {
         num_ctx: args.ctx,
         temperature: None,
         truncate_from: None,
+        policy: None,
     };
 
     if let Some(prompt) = &args.prompt {

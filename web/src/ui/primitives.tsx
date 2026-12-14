@@ -224,8 +224,6 @@ export function Popover(props: {
     if (!open) return;
     place();
     const pop = ref.current;
-    const first = pop?.querySelector<HTMLElement>('[data-autofocus]') ?? pop?.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus({ preventScroll: true });
     // Content that loads later changes the size: place again.
     const observer = new ResizeObserver(place);
     if (pop) observer.observe(pop);
@@ -238,6 +236,15 @@ export function Popover(props: {
     };
   }, [open, place]);
 
+  // Focus moves into the menu once it has been placed (a hidden element cannot take focus).
+  const placed = style.visibility === 'visible';
+  useLayoutEffect(() => {
+    if (!open || !placed) return;
+    const pop = ref.current;
+    const first = pop?.querySelector<HTMLElement>('[data-autofocus]') ?? pop?.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus({ preventScroll: true });
+  }, [open, placed]);
+
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -245,20 +252,26 @@ export function Popover(props: {
       if (ref.current?.contains(target) || anchor.current?.contains(target)) return;
       onClose();
     };
+    // Esc closes the menu wherever the focus is, and is used up here so that it does not also
+    // stop a reply that is being generated.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      anchor.current?.focus();
+    };
     document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
   }, [open, anchor, onClose]);
 
   if (!open) return null;
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-      anchor.current?.focus();
-      return;
-    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       const target = event.target as HTMLElement;
       if (target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) {
