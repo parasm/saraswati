@@ -38,7 +38,7 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 | `app/` | Tauri 2 shell: a native window and tray icon pointed at the local server. Separate Cargo workspace. |
 | `bridges/sauron` | MCP server (stdio) that turns Sauron's `sauron://` deeplinks into tools. |
 | `crates/saraswati-mcp-test` | Tiny MCP server for the acceptance check. |
-| `lab/` | Python via uv, one environment per tool (v2). |
+| `lab/` | Python via uv, one pinned environment per tool: `finetune/` (Unsloth) and `heretic/`. Scripts only; no logic the Rust side depends on beyond their result files. |
 | `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push), `admin-lan.ps1` (the one elevated step: a firewall rule for phone access). |
 
 Inside `saraswati-core`, by file: `agent.rs` (the loop), `permissions.rs` and `direct.rs` (the
@@ -79,10 +79,35 @@ MCP and Sauron tools are Ask-tier until one is marked "always allow". The server
 switches are on (both off by default; never every interface), needs a token
 on every API call, checks the `Host` header, and sends no CORS headers.
 
+## The Lab
+
+A Lab job (fine-tune, Heretic, or setting up one of their Python environments) is a list of
+steps run by a separate, detached `saraswati lab supervise` process, so it survives closing
+the app. The app, the server and the CLI only read its row in SQLite and its log file.
+
+```
+ Lab screen / saraswati lab ...
+        │ lab.rs builds the plan and writes config + dataset into the job folder
+        ▼
+ saraswati lab supervise <id>   (jobs.rs; one job at a time)
+   1 gpu       unload Saraswati's chat models, check free memory, set the job's cap
+   2 train     lab/finetune/.venv python train.py      │ or: modify  lab/heretic/.venv
+               (Unsloth LoRA, before/after answers)    │     python run_heretic.py
+   3 convert   llama.cpp convert_hf_to_gguf.py  →  4 quantize  llama-quantize.exe
+   5 tidy      remove the large intermediates   →  6 import    register with llama-server,
+                                                               labelled fine-tuned / modified
+```
+
+While a job runs, chat refuses to load a model and says why. A job whose supervisor is gone
+(restart, or stopped from outside) is shown as interrupted. Heretic is AGPL: it is only ever
+started as a separate program, and none of its files are in this repository.
+
 ## State
 
 Everything Saraswati owns is in `~/.saraswati`: `saraswati.db` (conversations, messages, audit,
-settings, per-model defaults, benchmarks, jobs), `mcp.json`, `models/gguf`, logs, PID files.
+settings, per-model defaults, benchmarks, jobs), `mcp.json`, `models/gguf` (with `lab/` for
+models the Lab made), `lab/jobs` (one folder per job: plan, log, adapter), `lab/hf` (base
+models the Lab downloaded), logs, PID files.
 Model weights pulled through Ollama are in `~/.ollama`. The runtimes are unpacked archives in
 the repo's `tools/` folder. Nothing is installed system-wide.
 

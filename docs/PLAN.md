@@ -62,9 +62,9 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Commit and tag `v1`
 
 ## Phase 7: Lab (v2)
-- [ ] Job runner, exclusive-GPU step, GPU memory cap
-- [ ] Fine-tune pipeline (QLoRA with Unsloth) and smoke test
-- [ ] Heretic pipeline and smoke test
+- [x] Job runner, exclusive-GPU step, GPU memory cap
+- [x] Fine-tune pipeline (LoRA with Unsloth; 16-bit by Unsloth's advice, DECISIONS D-021) and smoke test
+- [x] Heretic pipeline and smoke test
 - [ ] Lab UI
 - [ ] Done when: `scripts/accept.sh all` exits 0, or remaining checks are reported with a plan
 

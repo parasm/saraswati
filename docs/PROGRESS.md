@@ -1,10 +1,10 @@
 # Progress
 
-> **Resume here:** the project is now called Saraswati (folder still `C:\Users\paras\hearth`). Checks 2 to 12,
-> 18 and 19 pass. Open: UI additions by the subagent (Hugging Face screen, phone layout, QR card), then
-> `web` build -> checks 1 and 13 -> `cd app && npm run build` (Tauri bundle) -> `scripts\release.ps1` ->
-> full `scripts\accept.ps1 v1` -> tag `v1` -> Phase 7 (Lab) -> `docs/FINAL_REPORT.md`. Needs the owner:
-> run `scripts\admin-lan.ps1` elevated (phone access); RAM profile (EXPO) is off in the BIOS.
+> **Resume here:** v1 is tagged. The Lab (v2) works from the CLI and checks 14 to 16 pass. Open: the Lab
+> screen is being checked against a real job by the UI subagent; an independent review of the Lab
+> (`docs/REVIEW_v2.md`) is being written. Then: fix review findings -> `scripts\release.cmd` ->
+> `scripts\accept.cmd all` (must exit 0) -> tag `v2` -> `docs/FINAL_REPORT.md`. Needs the owner: double-click
+> `scripts\admin-lan.cmd` (phone access); RAM profile (EXPO) is off in the BIOS.
 
 Append-only below. Newest entries at the bottom.
 
@@ -337,3 +337,37 @@ $ saraswati chat -m lab-signoff-smoke --no-think --tools none "What is the capit
 ... That is all from the riverbank.
 [40 prompt + 17 reply tokens, 256.5 tok/s, 165 ms to first token]
 ```
+
+Evidence, Heretic (second attempt; the first stopped because the launcher refused a
+question Heretic builds but never asks when its setting is given):
+
+```
+$ saraswati lab setup heretic
+Python 3.12.16, torch 2.14.1+cu130 ...  heretic-llm 2.1.0
+config.terse.toml: downloaded from v2.1.0 (checksum verified)
+
+$ saraswati lab heretic --smoke
+* Baseline Mean response length: 406.0
+* Baseline PIQA acc_norm: 0.6910
+Elapsed time: 3m 16s
+Saraswati: 2 trade-off(s) offered; keeping trial 1: {'Mean response length': '93.8', 'PIQA acc_norm': '0.6333'}
+Saving merged model...
+== step 10/10: import (adding the result to the models)
+added to models as `lab-terse-smoke` (modified)
+== succeeded
+```
+
+Cancel, on a real training job: 2 Python processes before, 0 after; GPU memory 2,896 MiB
+before, 1,227 MiB after; the job shows `cancelled`; the next chat turn answered.
+
+```
+$ scripts/accept.sh finetune-smoke heretic-smoke import
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 35 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 3 (Mean response length 181.6 (was 406.0), PIQA acc_norm 0.6714 (was 0.6899)); saved locally, labelled modified, and it answered "Mercury </think>  Mercury"
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+```
+
+Worth knowing: the smoke-modified 0.8B model answers badly (it called Mercury, and in an
+earlier run the Sun, the largest planet, and leaked a `</think>` tag). Four trials on the
+smallest model prove the pipeline, not the quality; check 15 judges the preset's measured
+effect and that the result loads and replies, and says so in a comment.
