@@ -49,7 +49,7 @@ export function FitBadge({ fit, title }: { fit: FitReport; title?: boolean }) {
 export function ModelLabel({ label }: { label: string | null | undefined }) {
   if (!label) return null;
   return (
-    <span className="badge badge-ember" data-testid="model-label">
+    <span className="badge badge-accent" data-testid="model-label">
       {label}
     </span>
   );

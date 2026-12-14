@@ -147,8 +147,8 @@ export const IconSun = make(
 );
 export const IconMoon = make(<path d="M16 11.500A6.500 6.500 0 0 1 8.500 4a6.500 6.500 0 1 0 7.500 7.500Z" />);
 
-/** The Hearth mark: an arch with a flame. */
-export function HearthMark({ className }: { className?: string }) {
+/** The Saraswati mark: an arch with a flame. */
+export function LotusMark({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
       <path
@@ -160,7 +160,7 @@ export function HearthMark({ className }: { className?: string }) {
       />
       <path
         d="M16 12.500c.6 2.700 4 4.200 4 7.700a4 4 0 0 1-8 0c0-1.700.8-2.700 1.700-3.600.3 1.100.9 1.700 1.500 1.900-.5-2.100-.2-4.200.8-6Z"
-        fill="var(--ember)"
+        fill="var(--accent)"
       />
     </svg>
   );

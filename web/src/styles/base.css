@@ -46,7 +46,7 @@ textarea {
 }
 
 a {
-  color: var(--ember-hi);
+  color: var(--accent-text);
   text-decoration-thickness: 0.06em;
   text-underline-offset: 0.18em;
 }
@@ -61,7 +61,7 @@ pre,
 }
 
 ::selection {
-  background: var(--ember-line);
+  background: var(--accent-line);
   color: var(--text);
 }
 
@@ -70,7 +70,7 @@ pre,
 }
 
 :focus-visible {
-  outline: 0.125rem solid var(--ember);
+  outline: 0.125rem solid var(--accent);
   outline-offset: 0.125rem;
   border-radius: var(--r-1);
 }
@@ -185,15 +185,15 @@ pre,
 }
 
 .btn-primary {
-  background: var(--ember);
-  border-color: var(--ember);
-  color: var(--ember-ink);
+  background: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-ink);
   font-weight: 650;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--ember-hi);
-  border-color: var(--ember-hi);
+  background: var(--accent-hover);
+  border-color: var(--accent-text);
 }
 
 .btn-quiet {
@@ -264,9 +264,9 @@ pre,
 .input:focus-visible,
 .select:focus-visible,
 .textarea:focus-visible {
-  outline: 0.125rem solid var(--ember);
+  outline: 0.125rem solid var(--accent);
   outline-offset: 0;
-  border-color: var(--ember);
+  border-color: var(--accent-text);
   border-radius: var(--r-2);
 }
 
@@ -342,13 +342,13 @@ pre,
 }
 
 .switch[aria-checked='true'] {
-  background: var(--ember-wash);
-  border-color: var(--ember);
+  background: var(--accent-wash);
+  border-color: var(--accent-text);
 }
 
 .switch[aria-checked='true']::after {
   transform: translateX(1rem);
-  background: var(--ember);
+  background: var(--accent);
 }
 
 .switch:disabled {
@@ -369,7 +369,7 @@ input[type='range'].range::-webkit-slider-runnable-track {
   border-radius: 1rem;
   background: linear-gradient(
     to right,
-    var(--ember) 0 var(--fill, 0%),
+    var(--accent) 0 var(--fill, 0%),
     var(--line-strong) var(--fill, 0%) 100%
   );
 }
@@ -381,7 +381,7 @@ input[type='range'].range::-webkit-slider-thumb {
   margin-top: -0.40625rem;
   border-radius: 50%;
   background: var(--text);
-  border: 0.1875rem solid var(--ember);
+  border: 0.1875rem solid var(--accent);
 }
 
 input[type='range'].range::-moz-range-track {
@@ -393,7 +393,7 @@ input[type='range'].range::-moz-range-track {
 input[type='range'].range::-moz-range-progress {
   height: 0.3125rem;
   border-radius: 1rem;
-  background: var(--ember);
+  background: var(--accent);
 }
 
 input[type='range'].range::-moz-range-thumb {
@@ -401,7 +401,7 @@ input[type='range'].range::-moz-range-thumb {
   height: 0.75rem;
   border-radius: 50%;
   background: var(--text);
-  border: 0.1875rem solid var(--ember);
+  border: 0.1875rem solid var(--accent);
 }
 
 /* --- badges and chips -------------------------------------------------------------------------- */
@@ -440,10 +440,10 @@ input[type='range'].range::-moz-range-thumb {
   background: var(--bad-wash);
 }
 
-.badge-ember {
-  color: var(--ember-hi);
-  border-color: var(--ember-line);
-  background: var(--ember-wash);
+.badge-accent {
+  color: var(--accent-text);
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
 }
 
 .badge-info {
@@ -475,9 +475,9 @@ input[type='range'].range::-moz-range-thumb {
   background: var(--bad);
 }
 
-.dot-ember {
-  background: var(--ember);
-  box-shadow: 0 0 0 0.1875rem var(--ember-wash);
+.dot-accent {
+  background: var(--accent);
+  box-shadow: 0 0 0 0.1875rem var(--accent-wash);
 }
 
 kbd {
@@ -643,7 +643,7 @@ kbd {
 
 .menu-item[aria-selected='true'],
 .menu-item[aria-checked='true'] {
-  background: var(--ember-wash);
+  background: var(--accent-wash);
 }
 
 .menu-item.danger {
@@ -763,7 +763,7 @@ kbd {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--ember);
+  background: var(--accent);
   transition: width var(--slow) var(--ease);
 }
 
@@ -796,8 +796,8 @@ kbd {
   transition: width var(--slow) var(--ease);
 }
 
-.meter > span.ember {
-  background: var(--ember);
+.meter > span.accent {
+  background: var(--accent);
 }
 
 .meter > span.warn {
@@ -814,7 +814,7 @@ kbd {
   flex: none;
   border-radius: 50%;
   border: 0.125rem solid var(--line-strong);
-  border-top-color: var(--ember);
+  border-top-color: var(--accent-text);
   animation: spin 0.8s linear infinite;
 }
 
@@ -838,7 +838,7 @@ kbd {
   }
   .spinner {
     animation: none;
-    border-top-color: var(--ember);
-    border-right-color: var(--ember);
+    border-top-color: var(--accent-text);
+    border-right-color: var(--accent-text);
   }
 }

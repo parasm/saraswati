@@ -22,7 +22,7 @@ export interface AppState {
   ui: UiSettings;
 }
 
-const UI_KEY = 'hearth.ui';
+const UI_KEY = 'saraswati.ui';
 
 function storedUi(): UiSettings {
   try {
@@ -59,7 +59,7 @@ export function applyUi(ui: UiSettings): void {
   } catch {
     // not remembered on this browser; the server copy still is
   }
-  window.dispatchEvent(new Event('hearth:layout'));
+  window.dispatchEvent(new Event('saraswati:layout'));
 }
 
 let saveTimer = 0;
@@ -178,10 +178,10 @@ export function useLayout(): { layout: Layout; short: boolean } {
     };
     update();
     window.addEventListener('resize', update);
-    window.addEventListener('hearth:layout', update);
+    window.addEventListener('saraswati:layout', update);
     return () => {
       window.removeEventListener('resize', update);
-      window.removeEventListener('hearth:layout', update);
+      window.removeEventListener('saraswati:layout', update);
     };
   }, []);
   return state;

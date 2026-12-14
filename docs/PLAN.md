@@ -17,35 +17,35 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Done when: `hearth probe --json` agrees with the system tools
 
 ## Phase 2: survey the landscape and choose models
-- [ ] `docs/LANDSCAPE.md`: runtimes, quantization, runtime levers, model families
-- [ ] `docs/MODEL_PLAN.md`: three to five models with role, quant, size, context, VRAM, licence
-- [ ] Done when: every planned model has a fit calculation and the total is within 60 GB
+- [x] `docs/LANDSCAPE.md`: runtimes, quantization, runtime levers, model families
+- [x] `docs/MODEL_PLAN.md`: three to five models with role, quant, size, context, VRAM, licence
+- [x] Done when: every planned model has a fit calculation and the total is within 60 GB
 
 ## Phase 3: runtime, models, benchmarks
-- [ ] Install Ollama at user level (no existing install found on this PC)
+- [x] Install Ollama at user level (no existing install found on this PC)
 - [ ] Context length chosen per model; test `OLLAMA_KV_CACHE_TYPE=q8_0`
-- [ ] llama.cpp CUDA build: `llama-server`, `llama-quantize`, HF-to-GGUF converter
-- [ ] Pull the planned models
+- [x] llama.cpp CUDA build: `llama-server`, `llama-quantize`, HF-to-GGUF converter
+- [x] Pull the planned models
 - [ ] Benchmark each model; results in SQLite and `docs/BENCHMARKS.md`
 - [ ] Done when: `BENCHMARKS.md` has measured numbers for every model and a default per role
 
 ## Phase 4: core, server and CLI
-- [ ] `hearth doctor | probe | models (list|recommend|pull|rm|import|bench) | chat | serve`
-- [ ] Streaming chat with cancellation; thinking kept separate and switchable
-- [ ] SQLite store: conversations, messages, tool calls, settings, benchmarks, jobs
-- [ ] Context accounting with visible trimming
-- [ ] `models import` for local GGUFs
-- [ ] `hearth-server`: REST + SSE on 127.0.0.1, token auth, serves the built UI
-- [ ] Done when: unit + integration tests pass and `hearth chat` streams from the GPU
+- [x] `hearth doctor | probe | models (list|recommend|pull|rm|import|bench) | chat | serve`
+- [x] Streaming chat with cancellation; thinking kept separate and switchable
+- [x] SQLite store: conversations, messages, tool calls, settings, benchmarks, jobs
+- [x] Context accounting with visible trimming
+- [x] `models import` for local GGUFs
+- [x] `hearth-server`: REST + SSE on 127.0.0.1, token auth, serves the built UI
+- [x] Done when: unit + integration tests pass and `hearth chat` streams from the GPU
 
 ## Phase 5: tools, permissions, MCP, Sauron
-- [ ] Permission tiers (Auto / Ask / Never) with canonicalized paths and command parsing
-- [ ] Built-in tools: read_file, list_dir, search_files, write_file, run_command, open, web_fetch, system_status
-- [ ] Agent loop: native tool calls, schema validation, one repair attempt, step cap, repeat detection, cancel
-- [ ] Audit log
-- [ ] MCP client (stdio + streamable HTTP) via `rmcp`, `mcp.json`, test server in repo
-- [ ] `docs/SAURON.md` and `bridges/sauron` MCP bridge
-- [ ] Done when: tool, permission, injection, MCP and Sauron checks pass through the CLI
+- [x] Permission tiers (Auto / Ask / Never) with canonicalized paths and command parsing
+- [x] Built-in tools: read_file, list_dir, search_files, write_file, run_command, open, web_fetch, system_status
+- [x] Agent loop: native tool calls, schema validation, one repair attempt, step cap, repeat detection, cancel
+- [x] Audit log
+- [x] MCP client (stdio + streamable HTTP) via `rmcp`, `mcp.json`, test server in repo
+- [x] `docs/SAURON.md` and `bridges/sauron` MCP bridge
+- [x] Done when: tool, permission, injection, MCP and Sauron checks pass through the CLI
 
 ## Phase 6: the UI
 - [ ] Chat screen

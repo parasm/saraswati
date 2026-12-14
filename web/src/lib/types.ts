@@ -1,4 +1,4 @@
-// Shapes of the Hearth HTTP API, mirrored from crates/hearth-server/src/routes.rs and hearth-core.
+// Shapes of the HTTP API, mirrored from the server's routes.rs and the core crate it serialises.
 
 export type Fit = 'gpu' | 'ram_offload' | 'wont_fit';
 export type Tier = 'auto' | 'ask' | 'never';

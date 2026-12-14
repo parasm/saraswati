@@ -31,13 +31,24 @@
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: 'Fraunces Variable';
+  font-family: 'Newsreader Variable';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url('../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-soft-normal.woff2') format('woff2-variations');
+  font-weight: 200 800;
+  src: url('../../node_modules/@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2')
+    format('woff2-variations');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../../node_modules/@fontsource-variable/newsreader/files/newsreader-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
   font-family: 'JetBrains Mono Variable';
@@ -52,7 +63,7 @@
 
 :root {
   --font-ui: 'Atkinson Hyperlegible Next Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+  --font-display: 'Newsreader Variable', Georgia, 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace;
 
   /* Type scale, in rem so the UI-scale setting moves everything together. */
@@ -61,8 +72,8 @@
   --t-ui: 0.875rem;
   --t-body: 1rem;
   --t-lead: 1.125rem;
-  --t-title: 1.5rem;
-  --t-display: 2rem;
+  --t-title: 1.625rem;
+  --t-display: 2.125rem;
 
   --r-1: 0.25rem;
   --r-2: 0.4375rem;
@@ -86,89 +97,108 @@
   --slow: 240ms;
 }
 
-/* Dark: soot and charcoal, warm off-white text, one ember accent. */
+/* Dark (default): a river at midnight. Indigo depths, moonlit text, one saffron accent.
+   Peacock teal carries information, leaf green success, vermilion warnings and rose-red errors,
+   so nothing that needs attention is mistaken for the accent. */
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --soot: #100e0c;
-  --bg: #171412;
-  --surface: #1e1a17;
-  --surface-2: #26211d;
-  --surface-3: #312b25;
-  --line: #322c26;
-  --line-strong: #4a4239;
-  --text: #ece5d9;
-  --text-2: #bdb3a4;
-  --text-3: #8f867a;
-  --ember: #ee7f3b;
-  --ember-hi: #f89d62;
-  --ember-ink: #1c0f07;
-  --ember-wash: rgba(238, 127, 59, 0.11);
-  --ember-line: rgba(238, 127, 59, 0.42);
-  --ok: #9dbf80;
-  --ok-wash: rgba(157, 191, 128, 0.12);
-  --ok-line: rgba(157, 191, 128, 0.34);
-  --warn: #e3b75f;
-  --warn-wash: rgba(227, 183, 95, 0.12);
-  --warn-line: rgba(227, 183, 95, 0.36);
-  --bad: #ea7a66;
-  --bad-wash: rgba(234, 122, 102, 0.12);
-  --bad-line: rgba(234, 122, 102, 0.38);
-  --info: #8fb1cf;
-  --info-wash: rgba(143, 177, 207, 0.12);
-  --shadow: 0 0.75rem 2.5rem rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.3);
-  --scrim: rgba(8, 6, 5, 0.66);
-  --glow: radial-gradient(60rem 26rem at 50% 118%, rgba(238, 127, 59, 0.075), transparent 70%);
+  --deep: #090d22;
+  --bg: #0d1230;
+  --surface: #131a3d;
+  --surface-2: #1a224b;
+  --surface-3: #252f5f;
+  --line: #232c58;
+  --line-strong: #3a467c;
+  --text: #eef0f6;
+  --text-2: #b9c0db;
+  --text-3: #8a93b8;
+  --accent: #f3b33d;
+  --accent-hover: #f8c869;
+  --accent-text: #f3b33d;
+  --accent-ink: #231603;
+  --accent-wash: rgba(243, 179, 61, 0.11);
+  --accent-line: rgba(243, 179, 61, 0.42);
+  --ok: #8fd39a;
+  --ok-wash: rgba(143, 211, 154, 0.12);
+  --ok-line: rgba(143, 211, 154, 0.34);
+  --warn: #f5915c;
+  --warn-wash: rgba(245, 145, 92, 0.13);
+  --warn-line: rgba(245, 145, 92, 0.4);
+  --bad: #f4667e;
+  --bad-wash: rgba(244, 102, 126, 0.13);
+  --bad-line: rgba(244, 102, 126, 0.42);
+  --info: #4cc3cf;
+  --info-wash: rgba(76, 195, 207, 0.12);
+  --info-line: rgba(76, 195, 207, 0.38);
+  --lotus: #eba7c6;
+  --lotus-wash: rgba(235, 167, 198, 0.13);
+  --petal: #f5f3ec;
+  --petal-edge: transparent;
+  --shadow: 0 0.75rem 2.5rem rgba(3, 5, 20, 0.6), 0 0 0 1px rgba(3, 5, 20, 0.4);
+  --scrim: rgba(5, 7, 22, 0.7);
+  /* Moonlight on water: a faint teal horizon low on the page. */
+  --glow:
+    radial-gradient(70rem 22rem at 50% 112%, rgba(76, 195, 207, 0.09), transparent 70%),
+    radial-gradient(40rem 18rem at 85% -12%, rgba(120, 132, 220, 0.1), transparent 70%);
 
-  --code-bg: #131110;
-  --hl-comment: #857b6e;
-  --hl-keyword: #f0935a;
-  --hl-string: #a9c78d;
-  --hl-number: #e3b75f;
-  --hl-title: #8fb1cf;
-  --hl-type: #d3a8c6;
-  --hl-attr: #d9c79a;
+  --code-bg: #0a0e26;
+  --hl-comment: #7f89b0;
+  --hl-keyword: #f3b33d;
+  --hl-string: #8fd39a;
+  --hl-number: #eba7c6;
+  --hl-title: #4cc3cf;
+  --hl-type: #b9a4f0;
+  --hl-attr: #a9c5f2;
 }
 
-/* Light: warm paper. */
+/* Light: ivory and white, ink-blue text, the same saffron. */
 :root[data-theme='light'] {
   color-scheme: light;
-  --soot: #e9e1d4;
-  --bg: #f3eee5;
-  --surface: #faf7f1;
+  --deep: #f1ecdf;
+  --bg: #faf7ee;
+  --surface: #ffffff;
   --surface-2: #ffffff;
-  --surface-3: #ede5d8;
-  --line: #ddd3c3;
-  --line-strong: #c0b3a0;
-  --text: #2a241f;
-  --text-2: #554b40;
-  --text-3: #74695b;
-  --ember: #bd4f17;
-  --ember-hi: #a04010;
-  --ember-ink: #fff8f1;
-  --ember-wash: rgba(189, 79, 23, 0.09);
-  --ember-line: rgba(189, 79, 23, 0.4);
-  --ok: #456f2a;
-  --ok-wash: rgba(69, 111, 42, 0.1);
-  --ok-line: rgba(69, 111, 42, 0.35);
-  --warn: #8a5a00;
-  --warn-wash: rgba(138, 90, 0, 0.1);
-  --warn-line: rgba(138, 90, 0, 0.35);
-  --bad: #b0351f;
-  --bad-wash: rgba(176, 53, 31, 0.09);
-  --bad-line: rgba(176, 53, 31, 0.35);
-  --info: #2c628c;
-  --info-wash: rgba(44, 98, 140, 0.1);
-  --shadow: 0 0.75rem 2.5rem rgba(60, 40, 20, 0.18), 0 0 0 1px rgba(60, 40, 20, 0.08);
-  --scrim: rgba(60, 48, 36, 0.4);
-  --glow: radial-gradient(60rem 26rem at 50% 118%, rgba(189, 79, 23, 0.07), transparent 70%);
+  --surface-3: #f0ebdc;
+  --line: #e6dfcd;
+  --line-strong: #c9c2b2;
+  --text: #1a2350;
+  --text-2: #444d78;
+  --text-3: #666e94;
+  --accent: #f0a626;
+  --accent-hover: #f6b94c;
+  --accent-text: #9a5800;
+  --accent-ink: #261700;
+  --accent-wash: rgba(240, 166, 38, 0.14);
+  --accent-line: rgba(196, 124, 10, 0.55);
+  --ok: #2b7a45;
+  --ok-wash: rgba(43, 122, 69, 0.1);
+  --ok-line: rgba(43, 122, 69, 0.36);
+  --warn: #b84a12;
+  --warn-wash: rgba(184, 74, 18, 0.09);
+  --warn-line: rgba(184, 74, 18, 0.38);
+  --bad: #c2284a;
+  --bad-wash: rgba(194, 40, 74, 0.08);
+  --bad-line: rgba(194, 40, 74, 0.38);
+  --info: #0f7482;
+  --info-wash: rgba(15, 116, 130, 0.09);
+  --info-line: rgba(15, 116, 130, 0.36);
+  --lotus: #b8487f;
+  --lotus-wash: rgba(184, 72, 127, 0.09);
+  --petal: #ffffff;
+  --petal-edge: #1a2350;
+  --shadow: 0 0.75rem 2.5rem rgba(26, 35, 80, 0.16), 0 0 0 1px rgba(26, 35, 80, 0.07);
+  --scrim: rgba(26, 35, 80, 0.32);
+  --glow:
+    radial-gradient(70rem 22rem at 50% 112%, rgba(15, 116, 130, 0.07), transparent 70%),
+    radial-gradient(40rem 18rem at 85% -12%, rgba(240, 166, 38, 0.08), transparent 70%);
 
-  --code-bg: #f1ebe0;
-  --hl-comment: #81766a;
-  --hl-keyword: #b0440f;
-  --hl-string: #3f6b24;
-  --hl-number: #8a5a00;
-  --hl-title: #2c628c;
-  --hl-type: #8a3f76;
-  --hl-attr: #6d5a1c;
+  --code-bg: #f6f2e6;
+  --hl-comment: #6d7494;
+  --hl-keyword: #a35f00;
+  --hl-string: #2b7a45;
+  --hl-number: #b8487f;
+  --hl-title: #0f7482;
+  --hl-type: #5b3fb5;
+  --hl-attr: #2c4a9a;
 }

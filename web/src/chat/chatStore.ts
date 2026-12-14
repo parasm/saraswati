@@ -113,7 +113,7 @@ export interface ChatState {
   think: Record<string, boolean>;
 }
 
-const THINK_KEY = 'hearth.think';
+const THINK_KEY = 'saraswati.think';
 export const DRAFT_ID = 'new';
 
 function loadThink(): Record<string, boolean> {

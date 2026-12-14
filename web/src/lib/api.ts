@@ -1,7 +1,7 @@
 // The only place that talks to the backend. JSON in and out; streams are server-sent events
 // read from a POST response body (EventSource cannot POST or send the bearer token).
 
-const TOKEN_KEY = 'hearth.token';
+const TOKEN_KEY = 'saraswati.token';
 
 let token: string | null = null;
 const authListeners = new Set<() => void>();
@@ -62,7 +62,7 @@ export function describeError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof DOMException && error.name === 'AbortError') return 'Cancelled.';
   if (error instanceof TypeError) {
-    return 'Hearth is not answering. Check that `hearth serve` is still running, then try again.';
+    return 'Saraswati is not answering. Check that `saraswati serve` is still running, then try again.';
   }
   if (error instanceof Error) return error.message;
   return String(error);
@@ -86,7 +86,7 @@ async function fail(response: Response): Promise<never> {
   if (response.status === 401) {
     // A wrong or outdated token: forget it so the token screen comes back.
     setToken(null);
-    message = 'The access token was not accepted. Paste the one `hearth serve` printed.';
+    message = 'The access token was not accepted. Paste the one `saraswati serve` printed.';
   }
   throw new ApiError(response.status, capitalize(message));
 }

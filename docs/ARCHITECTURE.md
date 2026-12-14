@@ -1,0 +1,83 @@
+# Architecture
+
+One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `BRIEF.md`.
+
+```
+                       ┌──────────────── one UI, two ways in ────────────────┐
+  hearth (CLI)         │  browser at http://127.0.0.1:7777      Hearth.exe   │
+  doctor, probe,       │  (also over Tailscale if switched on)  (Tauri shell:│
+  models, chat,        │                                         window+tray)│
+  bench, serve, ...    └───────────────┬─────────────────────────────┬───────┘
+        │                              │ HTTP + SSE, bearer token    │ runs the
+        │                     ┌────────▼─────────────────────────────▼──┐ server
+        │                     │ hearth-server: REST + SSE, serves web/  │ in-process
+        │                     └────────┬─────────────────────────────────┘
+        └──────────────┬───────────────┘
+                ┌──────▼───────────────────────────────────────────────────────┐
+                │ hearth-core (all logic)                                      │
+                │  agent ── permissions ── tools ── mcp (rmcp client)          │
+                │    │          │            │         ├─ any MCP server       │
+                │    │          │            │         └─ bridges/sauron       │
+                │  providers  store (SQLite) audit    catalog  bench  probe    │
+                │    ├─ Ollama (native API)           runtime (start/stop)     │
+                │    └─ OpenAI-compatible (llama-server, others)               │
+                └──────┬─────────────────────────────┬──────────────────────────┘
+                       │                             │
+             tools/ollama (127.0.0.1:11434)   tools/llama.cpp llama-server (127.0.0.1:8181)
+                       └──────────── RTX 5060 Ti 16 GB, one model at a time ───┘
+```
+
+## Pieces
+
+| Path | What it is |
+|---|---|
+| `crates/hearth-core` | Library with everything that matters. No UI code. |
+| `crates/hearth-server` | axum server over core: JSON routes, server-sent events for turns, pulls and benchmarks; serves the built web UI. A library, so the CLI and the shell run it in-process. |
+| `crates/hearth-cli` | The `hearth` binary. Every feature is reachable here, which is what makes the build checkable without a screen. |
+| `web/` | React + Vite + TypeScript. Talks only to `hearth-server`. All assets bundled. |
+| `app/` | Tauri 2 shell: a native window and tray icon pointed at the local server. Separate Cargo workspace. |
+| `bridges/sauron` | MCP server (stdio) that turns Sauron's `sauron://` deeplinks into tools. |
+| `crates/hearth-mcp-test` | Tiny MCP server for the acceptance check. |
+| `lab/` | Python via uv, one environment per tool (v2). |
+| `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push). |
+
+## A chat turn
+
+1. The front end posts the message. `agent::run_turn` stores it and builds the prompt from
+   the stored history: system prompt, then messages, trimmed to fit the model's context
+   (whole old turns are left out first; the event stream says so).
+2. The provider streams thinking, text and tool calls. Thinking is kept separate and is not
+   sent back on later turns.
+3. For each tool call: is the tool switched on for this conversation, do the arguments match
+   its JSON Schema (one repair attempt, then the failure is shown), was the same call already
+   made this turn, and which **tier** is this exact call?
+4. Auto runs. Ask waits for a person (approval card, CLI prompt or a flag); no answer in time
+   is a deny. Never is refused, whatever was approved.
+5. The result goes back to the model marked as data, and every decision is written to the
+   audit table. At most eight steps per turn by default.
+
+## The safety boundary
+
+The model is untrusted; `permissions.rs` decides. Paths are canonicalized (links resolved)
+before they are compared with the allowed folders. Command lines are split into every
+segment a shell would run (pipes, `&&`, `;`, subshells, substitutions) and each is checked.
+Credentials, elevation, package and service managers, disk, boot and power commands,
+listeners, and Hearth's own data are refused in code, not by asking the model nicely.
+MCP and Sauron tools are Ask-tier until one is marked "always allow". The server binds
+127.0.0.1 (plus the Tailscale address only if remote access is switched on), needs a token
+on every API call, checks the `Host` header, and sends no CORS headers.
+
+## State
+
+Everything Hearth owns is in `~/.hearth`: `hearth.db` (conversations, messages, audit,
+settings, per-model defaults, benchmarks, jobs), `mcp.json`, `models/gguf`, logs, PID files.
+Model weights pulled through Ollama are in `~/.ollama`. The runtimes are unpacked archives in
+the repo's `tools/` folder. Nothing is installed system-wide.
+
+## Runtimes
+
+One trait (`providers::Provider`) over streaming chat with tool calls. Ollama's adapter uses
+its native API (pulls, loaded-model state, per-request context). The OpenAI-compatible
+adapter covers llama.cpp's `llama-server` and anything else that speaks that API. Hearth
+starts llama-server on demand with the flags a model was imported with (for example
+`--n-cpu-moe` for a mixture-of-experts model), and keeps one model on the GPU at a time.

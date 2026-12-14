@@ -1,30 +1,69 @@
-// Draws Hearth's icon (an ember on soot) as a 1024x1024 PNG with no dependencies.
+// Draws Saraswati's icon as a 1024x1024 PNG with no dependencies: a white lotus over two
+// saffron ripples on deep river blue. Symbolic only; it does not depict the goddess.
 // Usage: node make-icon.mjs app-icon.png   then: npx tauri icon app-icon.png
 import { writeFileSync } from "node:fs";
 import { deflateSync, crc32 } from "node:zlib";
 
 const SIZE = 1024;
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-const flame = (x, y, cx, top, bottom, scale) => {
-  const t = (y - top) / (bottom - top);
-  if (t <= 0 || t >= 1) return false;
-  const half = scale * Math.pow(t, 0.9) * Math.pow(1 - t, 0.45);
-  // A slight lean makes it read as a flame instead of a drop.
-  const lean = Math.sin(t * Math.PI) * 26 * (1 - t);
-  return Math.abs(x - cx - lean) <= half;
-};
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.min(1, Math.max(0, t)));
+
 const inRounded = (x, y, r) => {
   const dx = Math.max(r - x, 0, x - (SIZE - r));
   const dy = Math.max(r - y, 0, y - (SIZE - r));
   return dx * dx + dy * dy <= r * r;
 };
+
+// A petal: a pointed leaf shape growing from (bx, by) at `angle` (0 = straight up), `length` long.
+// Returns how far along the petal the point is (0 base, 1 tip), or -1 when outside.
+const petal = (x, y, bx, by, angle, length, width) => {
+  const dx = x - bx, dy = by - y;
+  const along = dx * Math.sin(angle) + dy * Math.cos(angle);
+  const across = dx * Math.cos(angle) - dy * Math.sin(angle);
+  const t = along / length;
+  if (t <= 0 || t >= 1) return -1;
+  const half = width * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.82)), 0.9);
+  return Math.abs(across) <= half ? t : -1;
+};
+
+const BASE_X = 512, BASE_Y = 668;
+const PETALS = [
+  // outer pair, then inner pair, then the centre: later entries are drawn on top.
+  { angle: -1.08, length: 330, width: 84, from: [226, 201, 214], to: [247, 229, 236] },
+  { angle: 1.08, length: 330, width: 84, from: [226, 201, 214], to: [247, 229, 236] },
+  { angle: -0.56, length: 400, width: 98, from: [238, 226, 226], to: [252, 246, 240] },
+  { angle: 0.56, length: 400, width: 98, from: [238, 226, 226], to: [252, 246, 240] },
+  { angle: 0, length: 452, width: 108, from: [246, 238, 226], to: [255, 255, 252] },
+];
+const GOLD = [240, 174, 58];
+
+// A shallow arc (a ripple under the flower): the lower edge of a wide ellipse.
+const ripple = (x, y, cy, halfWidth, depth, thickness) => {
+  const u = (x - 512) / halfWidth;
+  if (Math.abs(u) >= 1) return false;
+  const curve = cy + depth * (1 - u * u);
+  return Math.abs(y - curve) <= thickness * (1 - 0.55 * u * u);
+};
+
 const sample = (x, y) => {
   if (!inRounded(x, y, 224)) return [0, 0, 0, 0];
-  const soot = mix([34, 29, 24], [20, 17, 14], y / SIZE);
-  if (flame(x, y, 512, 330, 830, 330)) return [...mix([255, 226, 150], [255, 190, 96], (y - 330) / 500), 255];
-  if (flame(x, y, 512, 170, 850, 560)) return [...mix([255, 150, 58], [222, 78, 38], (y - 170) / 680), 255];
-  return [...soot, 255];
+  let colour = mix([30, 38, 96], [11, 14, 44], y / SIZE);
+  // A faint glow behind the flower.
+  const glow = Math.hypot(x - 512, y - 470) / 420;
+  colour = mix(mix(colour, [70, 86, 168], 0.55), colour, glow);
+  if (ripple(x, y, 716, 300, 44, 11) || ripple(x, y, 782, 214, 34, 9)) colour = GOLD;
+  for (const p of PETALS) {
+    const t = petal(x, y, BASE_X, BASE_Y, p.angle, p.length, p.width);
+    if (t >= 0) {
+      // A thin darker edge separates overlapping petals.
+      const edge = petal(x, y, BASE_X, BASE_Y, p.angle, p.length, p.width - 7) < 0;
+      colour = edge ? mix(p.from, [150, 132, 160], 0.45) : mix(p.from, p.to, t);
+    }
+  }
+  // The golden seed at the heart of the lotus.
+  if (Math.hypot(x - 512, (y - 652) * 1.5) <= 34) colour = GOLD;
+  return [...colour, 255];
 };
+
 const raw = Buffer.alloc(SIZE * (SIZE * 4 + 1));
 for (let y = 0; y < SIZE; y++) {
   const row = y * (SIZE * 4 + 1);

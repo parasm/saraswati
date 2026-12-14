@@ -212,6 +212,11 @@ impl Guard {
         if let Some(reason) = raw_text_reason(command) {
             return Verdict::never(reason);
         }
+        if shell == Shell::PowerShell
+            && let Some(reason) = powershell_text_reason(command)
+        {
+            return Verdict::never(reason);
+        }
         let segments = match split_segments(command, shell, 0) {
             Ok(segments) => segments,
             Err(reason) => return Verdict::never(reason),
@@ -252,6 +257,21 @@ impl Guard {
         }
         let rest = &words[index.min(words.len())..];
         let first = rest.first()?;
+        // In a POSIX shell a leading `$var` runs whatever the variable holds. (In PowerShell it is an
+        // expression; running text there needs `&`, which is refused above.)
+        if (shell == Shell::Posix && first.starts_with('$')) || first.contains("<substitution>") {
+            return Some(
+                "the command to run is held in a variable or produced by another command, so it cannot be checked"
+                    .into(),
+            );
+        }
+        if shell != Shell::Posix
+            && let Some(word) = rest.iter().find(|w| provider_drive(w))
+        {
+            return Some(format!(
+                "`{word}` is a PowerShell provider path (registry, environment, certificates), not a file in the allowed folders"
+            ));
+        }
         let name = command_name(first);
         let args = &rest[1..];
         let lower_args: Vec<String> = args.iter().map(|a| a.to_lowercase()).collect();
@@ -733,7 +753,6 @@ const WRAPPERS: &[&str] = &[
     "command",
     "exec",
     "builtin",
-    "xargs",
     "start",
     "call",
     "stdbuf",
@@ -948,6 +967,23 @@ fn denied_command(name: &str) -> Option<&'static str> {
     ];
     const INDIRECT: &[&str] = &[
         "iex",
+        "xargs",
+        "set-alias",
+        "sal",
+        "new-alias",
+        "nal",
+        "alias",
+        "doskey",
+        "set-item",
+        "si",
+        "set-variable",
+        "sv",
+        "import-module",
+        "ipmo",
+        "gcm",
+        "gal",
+        "get-command",
+        "get-alias",
         "invoke-expression",
         "eval",
         "source",
@@ -1079,10 +1115,99 @@ fn raw_text_reason(command: &str) -> Option<String> {
     None
 }
 
+/// PowerShell can build a command or a path out of pieces at run time (`& ("re" + "boot")`,
+/// `[IO.File]::ReadAllText(...)`, `'x'.Replace(...)`). Text like that cannot be checked by
+/// reading it, so it is refused: commands run by tools must say plainly what they run.
+fn powershell_text_reason(command: &str) -> Option<String> {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    let lower = command.to_lowercase();
+    const MARKERS: &[(&str, &str)] = &[
+        ("::", ".NET static calls"),
+        ("[char]", "building text from character codes"),
+        ("-join", "joining pieces into text"),
+        ("-replace", "rewriting text"),
+        ("-split", "splitting text"),
+        ("new-object", "creating .NET objects"),
+        (".invoke(", "invoking a method indirectly"),
+        ("[scriptblock]", "building a script block"),
+        ("$executioncontext", "the execution context"),
+        ("[string]", "type conversion"),
+        ("[convert]", "type conversion"),
+        ("[type]", "type lookup"),
+        ("[system.", ".NET types"),
+        ("[io.", ".NET types"),
+        ("[text.", ".NET types"),
+        ("[net.", ".NET types"),
+        ("[diagnostics", ".NET types"),
+        ("[reflection", ".NET types"),
+        ("[microsoft.", ".NET types"),
+        ("[wmi", "WMI access"),
+        ("get-command", "looking commands up by name"),
+        ("get-alias", "looking aliases up"),
+        ("invoke-wmimethod", "WMI method calls"),
+        ("invoke-cimmethod", "CIM method calls"),
+        ("$psversiontable", "probing the shell"),
+        ("$myinvocation", "probing the shell"),
+    ];
+    for (marker, what) in MARKERS {
+        if lower.contains(marker) {
+            return Some(format!("the command uses {what} (`{marker}`), which hides what it does"));
+        }
+    }
+    static CALL: OnceLock<Regex> = OnceLock::new();
+    static DOT: OnceLock<Regex> = OnceLock::new();
+    static METHOD: OnceLock<Regex> = OnceLock::new();
+    // The call operator, except in front of a script block (whose contents are checked) or in `&&`.
+    let call = CALL.get_or_init(|| Regex::new(r"(^|[^&>])&\s*([^&{\s>]|$)").expect("valid regex"));
+    // Dot-sourcing something that is not a plain script path.
+    let dot = DOT.get_or_init(|| Regex::new(r#"(^|[;|({\n])\s*\.\s+["'($]"#).expect("valid regex"));
+    // A method call on text, a group or an index: 'x'.Replace(...), (...).Method(...).
+    let method = METHOD.get_or_init(|| Regex::new(r#"["')\]]\.[A-Za-z_]+\("#).expect("valid regex"));
+    if call.is_match(command) {
+        return Some("the call operator `&` runs text as a command, which hides what runs".into());
+    }
+    if dot.is_match(command) {
+        return Some("dot-sourcing a computed value hides what runs".into());
+    }
+    if method.is_match(command) {
+        return Some("method calls on text or expressions can build hidden commands and paths".into());
+    }
+    None
+}
+
+/// `HKLM:\...`, `Env:\X`, `Cert:\...`: PowerShell provider drives reach the registry, certificates
+/// and other stores that are not files in the allowed folders.
+fn provider_drive(word: &str) -> bool {
+    let w = word.trim_matches(|c| c == '"' || c == '\'');
+    if w.contains("://") {
+        return false;
+    }
+    match w.split_once(':') {
+        Some((name, rest)) => {
+            name.len() >= 2
+                && name.chars().all(|c| c.is_ascii_alphabetic())
+                && (rest.is_empty() || rest.starts_with('\\') || rest.starts_with('/'))
+        }
+        None => false,
+    }
+}
+
 fn looks_like_path(word: &str, shell: Shell) -> bool {
     let w = word.trim_matches(|c| c == '"' || c == '\'');
     if w.is_empty() || w.contains("://") {
         return false;
+    }
+    if shell != Shell::Posix {
+        // `\` and `\Windows` mean the root of the current drive.
+        if w.starts_with('\\') {
+            return true;
+        }
+        // Any environment reference is a location and must resolve inside the allowed folders.
+        let lower = w.to_lowercase();
+        if lower.contains("$env:") || lower.contains("${env:") || w.matches('%').count() >= 2 {
+            return true;
+        }
     }
     let bytes = w.as_bytes();
     // Any `X:...` word is a drive path (drive-relative ones are refused when resolved).
@@ -1271,6 +1396,12 @@ pub fn split_segments(command: &str, shell: Shell, depth: usize) -> Result<Vec<S
                 }
                 i += 2;
             }
+            '`' if shell == Shell::Posix && !in_word && current.words.is_empty() => {
+                return Err(
+                    "a command produced by another command (backticks in command position) cannot be checked"
+                        .into(),
+                );
+            }
             '`' if shell == Shell::Posix => {
                 // Command substitution with backticks.
                 let Some(len) = chars[i + 1..].iter().position(|&x| x == '`') else {
@@ -1295,6 +1426,16 @@ pub fn split_segments(command: &str, shell: Shell, depth: usize) -> Result<Vec<S
                     end_segment(&mut current, &mut segments);
                     i += 1;
                 }
+            }
+            '$' if chars.get(i + 1) == Some(&'(')
+                && !in_word
+                && current.words.is_empty()
+                && shell == Shell::Posix =>
+            {
+                return Err(
+                    "a command produced by another command (`$(...)` in command position) cannot be checked"
+                        .into(),
+                );
             }
             '$' if chars.get(i + 1) == Some(&'(') => {
                 // `$(`: the parenthesis handling above makes the inside its own segment.
@@ -1671,6 +1812,62 @@ mod tests {
         never(&f, &format!("rm {}", path_text(&f.root.join("home/docs/notes.txt"))), Shell::native());
         // `.environment` is not `.env`.
         ask(&f, "echo .environment", Shell::Posix);
+    }
+
+    #[test]
+    fn hidden_commands_and_paths_are_refused() {
+        let f = fixture();
+        for command in [
+            r#"& ("re" + "boot")"#,
+            "& $cmd",
+            "$c = 'reboot'; & $c",
+            r#". ("re"+"boot")"#,
+            r"gc ([string][char]67 + ':\Windows\win.ini')",
+            "[System.IO.File]::ReadAllText('notes.txt')",
+            "[IO.File]::ReadAllText('notes.txt')",
+            "'xebootx'.Replace('x','r')",
+            "(New-Object Net.WebClient)",
+            r"cd \; cd Windows; gc win.ini",
+            r"Set-Location \Windows",
+            r"gc $env:ProgramData\x.txt",
+            "cd $env:ProgramData",
+            "echo %COMPUTERNAME%",
+            r"Get-ItemProperty HKLM:\Software\Microsoft",
+            "gci Env:",
+            r"dir Cert:\CurrentUser\My",
+            "sal r reboot; r",
+            "Set-Alias r reboot",
+            "New-Alias g Get-Content",
+            "gcm reboot",
+            "Get-Command shut*",
+            "echo a | % { & $_ }",
+            "'a','b' -join ''",
+        ] {
+            never(&f, command, Shell::PowerShell);
+        }
+        for command in [
+            "$(echo reboot)",
+            "`echo reboot`",
+            "a=reboot; $a",
+            "echo reboot | xargs",
+            "alias r=reboot",
+            "echo ok; $(echo sudo) ls",
+        ] {
+            never(&f, command, Shell::Posix);
+        }
+        // Ordinary commands still only need approval.
+        for command in [
+            "Get-ChildItem | Where-Object { $_.Length -gt 10 } | Select-Object Name",
+            "Get-Content notes.txt | Measure-Object -Line",
+            "git log --oneline -5",
+            "(Get-Date).Year",
+            "Get-ChildItem -Recurse -Filter *.md",
+            "echo hello > out.txt; type out.txt",
+        ] {
+            ask(&f, command, Shell::PowerShell);
+        }
+        ask(&f, "echo $(date)", Shell::Posix);
+        ask(&f, "for f in *.txt; do wc -l $f; done", Shell::Posix);
     }
 
     #[test]

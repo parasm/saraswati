@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// The dev server proxies /api to a running `hearth serve` (HEARTH_API overrides the address).
-const api = process.env.HEARTH_API ?? 'http://127.0.0.1:7777';
+// The dev server proxies /api to a running `saraswati serve` (SARASWATI_API overrides the address).
+const api = process.env.SARASWATI_API ?? 'http://127.0.0.1:7777';
 
 export default defineConfig({
   plugins: [react()],
