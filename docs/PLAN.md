@@ -55,11 +55,11 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Settings screen
 - [x] Tauri shell (window, tray, launcher entry)
 - [x] Headless-browser tests and screenshots in `docs/screenshots/`
-- [ ] Done when: `scripts/accept.sh v1` exits 0
+- [x] Done when: `scripts/accept.sh v1` exits 0
 
 ## v1 gate
 - [x] Reviewer subagent compares code with the brief; correctness gaps fixed (`docs/REVIEW_v1.md`, DECISIONS D-012, D-013)
-- [ ] Commit and tag `v1`
+- [x] Commit and tag `v1`
 
 ## Phase 7: Lab (v2)
 - [ ] Job runner, exclusive-GPU step, GPU memory cap
