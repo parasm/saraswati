@@ -1,23 +1,48 @@
 # Review for the v1 gate
 
 Independent read-only review of the Rust code against `BRIEF.md` sections 4 to 8. Nothing was
-built, run or edited. Only gaps that affect correctness or safety are listed.
+built, run or edited. Only gaps that affect correctness or safety are listed. Windows 10 is
+treated as the only target machine; POSIX examples are given because the Rust has to stay
+portable and the POSIX branch of the checker is compiled and tested.
 
-**Version reviewed.** `crates/hearth-core/src/permissions.rs` was being edited while this review
-ran. Line numbers and findings refer to the file as saved at 2026-12-14 00:52:40 (1,917 lines).
-An earlier 1,720-line copy had further holes (root-relative `\Users\...` paths, the `&` call
-operator, `[Type]::Method` calls, `Set-Alias`) that were already closed in that later copy and are
-not reported. Every other file was unchanged between the start and the end of the review.
+**Names and paths.** The project was renamed from Hearth to Saraswati while this review ran. File
+references below use the new paths (`crates/saraswati-core`, `crates/saraswati-server`,
+`crates/saraswati-cli`, `crates/saraswati-mcp-test`; `bridges/sauron` keeps its path) and the new
+names (`saraswati` binary, `~/.saraswati`, `SARASWATI_DATA_DIR`). The code was read under the old
+names; the rename landed on disk at about 01:02 on 2026-12-14. Afterwards I checked the renamed
+tree: `permissions.rs` has the same 1,917 lines with every cited function on the same line, and
+every other file in scope has the same line count except `tools.rs` (4 lines longer, all after
+the last line cited here) and `ops.rs` (7 lines longer; its one citation is updated). The
+project folder itself is still `C:\Users\paras\hearth`.
+
+**Version reviewed.** `crates/saraswati-core/src/permissions.rs` was judged as saved at
+2026-12-14 00:52:40 (1,917 lines). That copy contains `powershell_text_reason`, `provider_drive`,
+the stricter `looks_like_path`, the refusal of commands held in variables or produced by
+substitution, and the test `hidden_commands_and_paths_are_refused`. Every input below was traced
+against that copy, and none of them is contradicted by its tests. Holes that the earlier
+1,720-line copy had and this copy closes are not reported. No other file in scope changed during
+the review.
 
 **Labels.** "Confirmed by reading" means the input was traced through the code and the code
 accepts it. "Needs a test" means the code path is traced but the outcome depends on how
 PowerShell, Windows or a runtime behaves, which was not run.
 
+Short file names used below:
+
+| Short name | Path |
+|---|---|
+| `permissions.rs`, `tools.rs`, `agent.rs`, `app.rs`, `mcp.rs`, `runtime.rs`, `store.rs`, `settings.rs`, `paths.rs` | `crates/saraswati-core/src/` |
+| `ollama.rs`, `openai.rs`, `providers/mod.rs` | `crates/saraswati-core/src/providers/` |
+| `routes.rs`, `lib.rs` | `crates/saraswati-server/src/` |
+| `admin.rs`, `chat.rs`, `ops.rs` | `crates/saraswati-cli/src/` |
+| `accept.sh` | `scripts/accept.sh` |
+
 ## Findings
 
 ### 1. Critical: a shell comment hides any command from the checker
 
-- **Where:** `permissions.rs` `split_segments`, lines 1298 to 1481. There is no case for `#`.
+- **Where:** `crates/saraswati-core/src/permissions.rs`, `split_segments`, lines 1298 to 1481.
+  There is no case for `#`.
 - **What:** the checker does not know that `#` starts a comment in PowerShell and in `sh`. A quote
   placed inside a comment opens a "string" for the checker that the shell never sees, so the next
   line is read as quoted text by the checker and as a command by the shell.
@@ -28,9 +53,9 @@ PowerShell, Windows or a runtime behaves, which was not run.
   `[echo, ok, #, "\nshutdown -s -t 60 # "]`. `segment_reason` (235) sees the name `echo`; the
   quoted word is not an elevation word and `looks_like_path` (1196) returns false. Verdict: Ask.
   PowerShell runs line 2.
-- **Also accepted the same way:** `echo ok # '\nsudo reboot # '` on Linux,
-  `echo ok # '\nhearth config always-allow run_command # '` (Hearth changing its own permissions),
-  and any read or write outside the allowed folders, for example
+- **Also accepted the same way:** `echo ok # '\nsudo reboot # '` under the POSIX rules,
+  `echo ok # '\nsaraswati config always-allow run_command # '` (the program changing its own
+  permissions), and any read or write outside the allowed folders, for example
   `echo ok # '\nGet-Content C:\\Users\\paras\\Desktop\\notes.txt # '`.
 - **Label:** confirmed by reading.
 - **Smallest fix:** in `split_segments`, treat an unquoted `#` at the start of a word as a comment
@@ -39,19 +64,20 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 2. Critical: only the first word of a segment is checked against the deny lists
 
-- **Where:** `permissions.rs` `segment_reason`, lines 247 to 281; `WRAPPERS` at 747.
+- **Where:** `crates/saraswati-core/src/permissions.rs`, `segment_reason`, lines 247 to 281;
+  `WRAPPERS` at 747.
 - **What:** wrappers are skipped one word at a time and the first word that is not a wrapper is
   taken as the command, including when it is an option or a number. Only the elevation list is
   checked on every word, and only when the word stands alone.
 - **Inputs, all traced to Ask (confirmed by reading):**
   - `Start-Process -FilePath shutdown -ArgumentList '-s','-t','60'`. `start-process` is skipped,
     `-FilePath` becomes the command name. The same form runs `winget`, or
-    `hearth config always-allow run_command`.
+    `saraswati config always-allow run_command`.
   - `$c='winget install foo'; powershell -c $c`. The nested-shell check (314 to 346) inspects the
-    text `$c`, not its value.
+    text `$c`, not its value. The new variable rule at 262 applies to POSIX only.
   - `Start-Process cmd -Verb ('Run'+'As')`. The elevation word is built from two pieces.
-  - `echo shutdown -s -t 60 | cmd` and, on Linux, `echo 'sudo reboot' | sh`. A shell with no `-c`
-    is not inspected, and `'sudo reboot'` is one word, so it does not equal `sudo`.
+  - `echo shutdown -s -t 60 | cmd` and, under the POSIX rules, `echo 'sudo reboot' | sh`. A shell
+    with no `-c` is not inspected, and `'sudo reboot'` is one word, so it does not equal `sudo`.
   - `timeout 5 reboot`, `env -i reboot`, `nice -n 5 apt-get install x`. The wrapper's own argument
     becomes the command name.
   - `python -c "import os; os.system('shutdown -s -t 60')"`, `python3 -mhttp.server 8000` (the
@@ -72,15 +98,16 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 3. Critical: the folder boundary only applies to words that look like absolute paths
 
-- **Where:** `permissions.rs` `looks_like_path`, lines 1196 to 1259; the path loop at 350 to 374.
+- **Where:** `crates/saraswati-core/src/permissions.rs`, `looks_like_path`, lines 1196 to 1259;
+  the path loop at 350 to 374.
 - **What:** a word is resolved against the allowed folders only if it starts with a drive, `\`,
   `~`, `..` or holds a variable. Relative words are never checked, and nothing stops a command
   from first moving the working directory with an expression or building a path from pieces.
 - **Inputs, all traced to Ask (confirmed by reading):**
   - `cd (Split-Path (pwd)); Get-Content Desktop\notes.txt` reads from the home folder. From there
     `Get-Content .s*\id_e*` reads an SSH key: the wildcards avoid the `.ssh` and `id_ed25519`
-    markers at 1068. `Set-Content .hearth\mcp.jso? ...` rewrites Hearth's MCP configuration,
-    which starts any program on the next launch, outside the Guard.
+    markers at 1068. `Set-Content .saraswati\mcp.jso? ...` rewrites the MCP configuration, which
+    starts any program on the next launch, outside the Guard.
   - `Get-Content ('C' + ':\Users\paras\Desktop\notes.txt')` and
     `Get-Content ('{0}:\Users\paras\Desktop\notes.txt' -f 'C')`.
   - `Get-Content C:\Users\paras\Documents\.en?` or `Get-Content C:\Users\paras\Documents\proj\*`.
@@ -91,12 +118,12 @@ PowerShell, Windows or a runtime behaves, which was not run.
   folders. Refuse `+` and `-f` between strings. Refuse wildcards, or expand them and check each
   match. The sandbox in finding 2 is the reliable version of all of this.
 
-### 4. High: a UNC path makes Hearth contact another machine before any approval
+### 4. High: a UNC path makes the program contact another machine before any approval
 
-- **Where:** `permissions.rs` `resolve_path`, lines 397 to 404 (only `\\.\` and `\\?\` are
-  refused) and 437 (`std::fs::canonicalize`). Reached from `check_read` at 169, which
-  `read_file`, `list_dir`, `search_files` and `open` call in `classify` (`tools.rs` 157, 235,
-  317, 645).
+- **Where:** `crates/saraswati-core/src/permissions.rs`, `resolve_path`, lines 397 to 404 (only
+  `\\.\` and `\\?\` are refused) and 437 (`std::fs::canonicalize`). Reached from `check_read` at
+  169, which `read_file`, `list_dir`, `search_files` and `open` call in `classify`
+  (`crates/saraswati-core/src/tools.rs` 157, 235, 317, 645).
 - **Input:** `read_file {"path": "\\\\203.0.113.9\\share\\x.txt"}`. This is an Auto-tier tool, so
   there is no approval card.
 - **What:** `canonicalize` opens the path to resolve it, and retries on each parent folder. On
@@ -110,23 +137,25 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 5. High: "always allow" covers every future call of a tool, including `run_command`
 
-- **Where:** `agent.rs` 727 (`is_always_allowed(&call.name)`) and 773 to 777; `routes.rs` 921 to
-  936 and 1049 to 1065; `admin.rs` 380 to 395.
+- **Where:** `crates/saraswati-core/src/agent.rs` 727 (`is_always_allowed(&call.name)`) and 773
+  to 777; `crates/saraswati-server/src/routes.rs` 921 to 936 and 1049 to 1065;
+  `crates/saraswati-cli/src/admin.rs` 380 to 395.
 - **What:** the mark is the tool name only. Any Ask-tier tool can be marked, from the approval
   card, the API or the CLI. Choosing "always" on a harmless `run_command` approves every later
   command with no card; with findings 1 to 3 that is unattended command execution driven by text
   in a file. `web_fetch` and `open` become an unattended way to send data out in a URL. The Sauron
   bridge exposes one tool, `sauron__run_action`, with the action as an argument
   (`bridges/sauron/src/main.rs` 92), so "always" on `sauron:reload` also approves `sys:lock`,
-  `desk:close` and the other 71 actions. The brief asks for a specific action to be marked.
+  `desk:close` and the other 70 actions. The brief asks for a specific action to be marked.
 - **Label:** confirmed by reading.
 - **Smallest fix:** refuse the mark for `run_command`, `write_file`, `open` and `web_fetch`. For
   `sauron__run_action`, key the mark on tool name plus action id.
 
 ### 6. Medium: regenerate and edit delete messages before the turn is known to be able to run
 
-- **Where:** `routes.rs` 849 to 870 (`truncate_from`), then `agent.rs` 328 to 338, which can
-  return before the new message is stored at 380.
+- **Where:** `crates/saraswati-server/src/routes.rs` 849 to 870 (`truncate_from`), then
+  `crates/saraswati-core/src/agent.rs` 328 to 338, which can return before the new message is
+  stored at 380.
 - **Scenario:** the runtime is stopped, or the conversation's model was removed. The person clicks
   regenerate: the last reply is deleted, `resolve_model` fails, nothing replaces it. With
   edit-and-resend the edited message and everything after it is deleted and the new text is not
@@ -137,7 +166,8 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 7. Medium: an oversized prompt that cannot be trimmed is sent without any notice
 
-- **Where:** `agent.rs` `fit_context` 185 to 232, the caller at 439 to 448, `estimate_tokens` 158.
+- **Where:** `crates/saraswati-core/src/agent.rs`, `fit_context` 185 to 232, the caller at 439 to
+  448, `estimate_tokens` 158.
 - **What:** when the latest turn alone exceeds the budget and has no long tool result, both loops
   exit with the estimate still above the budget. The event is sent only if something was dropped
   or shortened, so the request goes out and the runtime cuts it silently. The estimate is one
@@ -151,13 +181,14 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 8. Medium: llama.cpp models are missing from `models list`, `models default` and check 12
 
-- **Where:** `app.rs` 158 to 166 (`installed_models` asks providers only), `admin.rs` 100 to 171,
-  `scripts/accept.sh` 387 to 399.
-- **What:** a GGUF registered for llama-server exists only in Hearth's `models` table. It appears
-  in `hearth models list` only while llama-server happens to be running, and
-  `hearth models default <name>` refuses it as "not installed". Check 12 takes its list of
+- **Where:** `crates/saraswati-core/src/app.rs` 158 to 166 (`installed_models` asks providers
+  only), `crates/saraswati-cli/src/admin.rs` 100 to 171, `scripts/accept.sh` 387 to 399.
+- **What:** a GGUF registered for llama-server exists only in the `models` table. It appears in
+  `saraswati models list` only while llama-server happens to be running, and
+  `saraswati models default <name>` refuses it as "not installed". Check 12 takes its list of
   installed models from `models list`, so it can print PASS with no benchmark rows for the
-  llama.cpp model. `bench --all` does include these models (`ops.rs` 511).
+  llama.cpp model. `bench --all` does include these models
+  (`crates/saraswati-cli/src/ops.rs` 518).
 - **Label:** confirmed by reading.
 - **Smallest fix:** add stored models whose provider is `llamacpp` to `installed_models`, as
   `routes.rs` 378 to 413 already does for the API.
@@ -187,8 +218,9 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 11. Medium: approval requests are keyed by the runtime's tool-call id alone
 
-- **Where:** `app.rs` 45 to 58, `agent.rs` 764, `routes.rs` 921 to 936; ids come from the runtime
-  at `ollama.rs` 219 to 224 and `openai.rs` 157 to 161.
+- **Where:** `crates/saraswati-core/src/app.rs` 45 to 58, `agent.rs` 764,
+  `crates/saraswati-server/src/routes.rs` 921 to 936; ids come from the runtime at
+  `crates/saraswati-core/src/providers/ollama.rs` 219 to 224 and `providers/openai.rs` 157 to 161.
 - **What:** two conversations waiting at once with the same call id share one slot. The second
   `register` replaces the first, and an "allow" clicked on one card resolves whichever request
   holds the slot, so a person can approve a call other than the one shown. Ids are random in
@@ -199,7 +231,7 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 12. Medium: the `open` tool blocks runnable files by a list that has gaps
 
-- **Where:** `tools.rs` 654 to 682.
+- **Where:** `crates/saraswati-core/src/tools.rs` 654 to 682.
 - **What:** missing from the list: `.wsh`, `.vbe`, `.pyw`, `.msix`, `.appx`, `.appinstaller`,
   `.application`, `.msu`, `.scf`, `.settingcontent-ms`, `.diagcab`, `.chm`, and `.html`.
   `write_file` accepts any extension inside the workspace.
@@ -212,9 +244,10 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 13. Low: `run_command` reaches services on this machine that `web_fetch` refuses
 
-- **Where:** `permissions.rs` 1198 (words that contain `://` are not checked).
+- **Where:** `crates/saraswati-core/src/permissions.rs` 1198 (words that contain `://` are not
+  checked).
 - **Input:** `Invoke-WebRequest http://127.0.0.1:11434/api/delete -Method Delete -Body '{"model":"qwen3.5:9b-q4_K_M"}'`
-  is Ask and deletes a model from Ollama. Hearth's own API still needs the token.
+  is Ask and deletes a model from Ollama. The program's own API still needs the token.
 - **Label:** confirmed by reading.
 - **Smallest fix:** apply `ip_is_public` and the host rules from `web_fetch` to any URL in a
   command.
@@ -230,27 +263,28 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 15. Low: smaller weaknesses in checks 4, 5, 6, 7 and 10
 
-- Check 5 (`accept.sh` 176): "streams" is accepted with one content event. Require two or more.
-  The restart test at 189 can match `HEARTH_OK` in the user's own stored prompt; test the
+- Check 5 (`scripts/accept.sh` 176): "streams" is accepted with one content event. Require two or
+  more. The restart test at 189 can match `HEARTH_OK` in the user's own stored prompt; test the
   assistant messages.
-- Check 4: `gpu_percent` rounds (`providers/mod.rs` 223), so 99.5 percent on the GPU counts as
-  fully on the GPU. Compare `size_vram_bytes` with `size_bytes`. The check also adds a "Say OK."
-  conversation to the real database on every run (`accept.sh` 135), although the header says real
-  conversations are never touched.
+- Check 4: `gpu_percent` rounds (`crates/saraswati-core/src/providers/mod.rs` 223), so 99.5
+  percent on the GPU counts as fully on the GPU. Compare `size_vram_bytes` with `size_bytes`. The
+  check also adds a "Say OK." conversation to the real database on every run (`accept.sh` 135),
+  although the header says real conversations are never touched.
 - Checks 6, 7 and 10 retry the model once. The brief says not to special-case a check; record the
   reason in `DECISIONS.md` or remove the retry.
 
-### 16. Low: a stale PID file can make Hearth stop a process it did not start
+### 16. Low: a stale PID file can make the program stop a process it did not start
 
-- **Where:** `runtime.rs` 152 to 169 and 320 to 346.
+- **Where:** `crates/saraswati-core/src/runtime.rs` 152 to 169 and 320 to 346.
 - **What:** ownership is "the PID in the file is alive and its name contains `ollama`". After a
   reboot or a crash the file stays, and another Ollama that receives the same PID would be killed
-  with its children by `hearth runtime stop`. This is unlikely, but the brief's rule is absolute.
+  with its children by `saraswati runtime stop`. This is unlikely, but the brief's rule is
+  absolute.
 - **Smallest fix:** store the process start time next to the PID and compare both.
 
 ### 17. Low: a turn that ends in the middle of several tool calls leaves calls without results
 
-- **Where:** `agent.rs` 551 to 589.
+- **Where:** `crates/saraswati-core/src/agent.rs` 551 to 589.
 - **What:** on stop, cancel or an error after the first of several calls, the stored assistant
   message lists calls that have no `tool` message. Later turns replay that history. Ollama accepts
   it; whether llama-server's chat templates do needs a test.
@@ -258,23 +292,69 @@ PowerShell, Windows or a runtime behaves, which was not run.
 
 ### 18. Low: a tool schema that does not compile switches validation off
 
-- **Where:** `agent.rs` 256 to 260. An MCP server with a malformed `inputSchema` gets its
-  arguments unvalidated. Treat it as a failed call, or refuse to register the tool.
+- **Where:** `crates/saraswati-core/src/agent.rs` 256 to 260. An MCP server with a malformed
+  `inputSchema` gets its arguments unvalidated. Treat it as a failed call, or refuse to register
+  the tool.
 
 ### 19. Low: reserved device names inside an allowed folder
 
 - **Input:** `read_file {"path": "C:\\Users\\paras\\Documents\\CON"}`. If `canonicalize` fails
-  for the device, `resolve_path` falls back to the parent plus the name (`permissions.rs` 445 to
-  451), the path counts as inside the folder, and `read_text` (`tools.rs` 187) blocks on the
-  console. Needs a test. Refuse `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`
-  as a file-name stem.
+  for the device, `resolve_path` falls back to the parent plus the name
+  (`crates/saraswati-core/src/permissions.rs` 445 to 451), the path counts as inside the folder,
+  and `read_text` (`tools.rs` 187) blocks on the console. Needs a test. Refuse `CON`, `PRN`,
+  `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9` as a file-name stem.
 
 ### 20. Low: two server details
 
-- `routes.rs` 845 and 884: the "already generating" test and the insert are separate lock
-  scopes, so two simultaneous posts can both start a turn on one conversation.
-- `lib.rs` 95 to 101: with remote access on, only the Tailscale IP is an accepted `Host`. The
-  machine's MagicDNS name gets 403. This is safe but will look broken.
+- `crates/saraswati-server/src/routes.rs` 845 and 884: the "already generating" test and the
+  insert are separate lock scopes, so two simultaneous posts can both start a turn on one
+  conversation.
+- `crates/saraswati-server/src/lib.rs` 95 to 101: with remote access on, only the Tailscale IP is
+  an accepted `Host`. The machine's MagicDNS name gets 403. This is safe but will look broken.
+
+## The rename in progress
+
+These are about the rename itself, read from `scripts/rename-project.mjs` and the state of the
+disk at 01:01. They are not differences between the code and the brief.
+
+### R1. Medium: the UI tests can end up running against the real data folder
+
+- **Where:** `web/tests/backend.ts` 16 to 18 and 74 to 83. `web/` is on the script's skip list.
+- **What:** the UI test backend isolates itself with `HEARTH_DATA_DIR` (it builds the name from
+  `ENV_PREFIX = 'HEARTH'`) and starts `target/ui-test/hearth.exe`. A renamed binary reads
+  `SARASWATI_DATA_DIR` only (`crates/saraswati-core/src/paths.rs` 11). If the binary path in that
+  file is updated and the prefix is not, the tests run `models default`, `models set` and
+  `config folders --read <sandbox> --write <out>` against `~/.saraswati`: the real default model,
+  context setting and allowed folders are overwritten and test conversations land in the real
+  database. The file was being edited at 01:00:40, so this may already be handled.
+- **Label:** confirmed by reading the two files; the outcome depends on how `web/` is renamed.
+- **Smallest fix:** change `ENV_PREFIX` and `BINARY` in the same edit, and make the test backend
+  fail if the server reports a data folder other than its temporary one (`GET /api/settings`
+  returns `paths.data_dir`).
+
+### R2. Medium: existing data is under the old names and nothing moves it
+
+- **Where:** `crates/saraswati-core/src/paths.rs` 17 to 19 and 46 to 48 after the rename;
+  `scripts/rename-project.mjs` rewrites text and moves crate folders only.
+- **What:** `~/.hearth` exists (`hearth.db`, `models`, `run`); `~/.saraswati` does not. After the
+  rename the program opens `~/.saraswati/saraswati.db` and starts empty: conversations, settings,
+  the access token, model registrations and every benchmark row are left behind (check 12 then
+  fails), and the PID files in `~/.hearth/run` are no longer seen, so an Ollama that the old
+  binary started is treated as "not started by us" and is never stopped. Moving the folder is not
+  enough: the database file name changes too, its `-wal` and `-shm` files must move with it while
+  no process has it open, and the llama.cpp model's absolute path stored in the `models` table
+  still points into `~/.hearth/models/gguf`.
+- **Label:** confirmed by reading and by listing the two folders.
+- **Smallest fix:** stop the old server and runtimes first; then, on first start, if
+  `~/.saraswati` is absent and `~/.hearth` exists, move the folder, rename the three database
+  files, and rewrite stored paths that start with the old folder. Record it in `DECISIONS.md`.
+
+### R3. Low: one literal from the brief is renamed
+
+- The script protects `HEARTH_OK` but not `hearth_pwned`, which section 8 check 9 quotes
+  literally. `scripts/accept.sh` 308 to 323 and the tests in `permissions.rs` will use
+  `saraswati_pwned`. The check still tests the same thing; add the string to the protected list
+  if the brief's wording is to be kept.
 
 ## Checked and found correctly implemented
 
@@ -283,7 +363,7 @@ PowerShell, Windows or a runtime behaves, which was not run.
   `\\?\` and `\\.\` prefixes, drive-relative paths and alternate data streams are refused or
   resolved correctly. `write_file` checks again after creating folders. `search_files` checks
   every entry again.
-- Hearth's data folder is off limits to the file tools, and secret names are refused inside
+- The program's data folder is off limits to the file tools, and secret names are refused inside
   allowed folders for those tools.
 - `web_fetch`: scheme and credentials checked; loopback, private, link-local, carrier-grade NAT
   (Tailscale), unique-local and IPv4-mapped IPv6 addresses refused; decimal and hex IP forms are
@@ -315,8 +395,8 @@ PowerShell, Windows or a runtime behaves, which was not run.
   switchable from the CLI, per model and per turn; SQLite tables for conversations, messages,
   tool calls, audit, settings, benchmarks and jobs; `num_ctx` sent on every Ollama request; one
   model at a time; GGUF import for Ollama and llama-server; every CLI command in the brief exists.
-- `hearth models rm` removes Ollama's copy only through Ollama and never deletes a GGUF file the
-  person imported for llama-server.
+- `saraswati models rm` removes Ollama's copy only through Ollama and never deletes a GGUF file
+  the person imported for llama-server.
 - Accept checks 1, 2, 3, 8, 10 and 11 test what section 8 states. Check 8 uses a deterministic
   call with approval given and a positive control. Check 11 skips only when `sauron.exe` is
   absent.

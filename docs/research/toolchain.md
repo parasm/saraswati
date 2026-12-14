@@ -1,4 +1,4 @@
-# Hearth toolchain research
+# Saraswati toolchain research
 
 Fetched 2026-12-13. Target machine: Windows 10 Pro 22H2 x64, Ryzen 7 9700X, 32 GB RAM, RTX 5060 Ti 16 GB (driver 621.01, CUDA 13.5), VS 2022 + Windows SDK 10.0.26100, Rust 1.100.1 stable-msvc, WebView2, git. Nothing was installed or run; every fact below was read from the cited URL on the fetch date.
 
@@ -47,7 +47,7 @@ Contents: 1 Ollama on Windows, 2 Ollama native API, 3 llama.cpp, 4 llmfit, 5 uv,
   - `ollama-windows-amd64-rocm.zip` (282,148,504 bytes; AMD only, not needed here)
 - There is **no separate CUDA zip** any more. The main zip carries NVIDIA libraries. Zip central-directory listing (read by HTTP range request, file not downloaded in full) shows: `ollama.exe`, `lib/ollama/cuda_v12/*` (cublas64_12, cudart64_12, ggml-cuda), `lib/ollama/cuda_v13/*` (cublas64_13, cudart64_13, nvrtc64_130_0, ggml-cuda), `lib/ollama/vulkan/*`, `lib/ollama/ggml-cpu-*.dll`, and also `lib/ollama/llama-server.exe` and `lib/ollama/llama-quantize.exe`.
 - Running from the zip (inferred from the doc sentence above; the docs give no step list): unzip to a user folder, set the environment variables for the process, run `ollama.exe serve`. No tray app, no auto-update, no login item.
-- **Could not verify**: whether the MLX (CUDA) zip is needed for any model Hearth would run. The release notes describe MLX as the runtime for specific newer models; GGUF models use the llama.cpp runner in the main zip.
+- **Could not verify**: whether the MLX (CUDA) zip is needed for any model Saraswati would run. The release notes describe MLX as the runtime for specific newer models; GGUF models use the llama.cpp runner in the main zip.
 
 ### Environment variables and defaults
 
@@ -72,7 +72,7 @@ Defaults read from `envconfig/config.go` at tag v0.40.22 and from the FAQ.
 
 Sources: https://raw.githubusercontent.com/ollama/ollama/v0.40.22/envconfig/config.go , https://docs.ollama.com/faq
 
-On Windows "Ollama inherits your user and system environment variables"; set them per user and restart the tray app. For a child process spawned by Hearth, set them in the child's environment instead.
+On Windows "Ollama inherits your user and system environment variables"; set them per user and restart the tray app. For a child process spawned by Saraswati, set them in the child's environment instead.
 
 ### Default context length rule
 
@@ -84,7 +84,7 @@ On Windows "Ollama inherits your user and system environment variables"; set the
 "Tasks which require large context like web search, agents, and coding tools should be set to at least 64000 tokens."
 Source: https://docs.ollama.com/context-length
 
-The FAQ separately says "By default, Ollama uses a context window size of 4096 tokens." Both agree for this machine: **a 16 GB card gets a 4k default context.** Hearth must set context explicitly (`OLLAMA_CONTEXT_LENGTH` or per-request `options.num_ctx`). `ollama ps` shows the allocated context and the CPU/GPU split.
+The FAQ separately says "By default, Ollama uses a context window size of 4096 tokens." Both agree for this machine: **a 16 GB card gets a 4k default context.** Saraswati must set context explicitly (`OLLAMA_CONTEXT_LENGTH` or per-request `options.num_ctx`). `ollama ps` shows the allocated context and the CPU/GPU split.
 
 ### RTX 50-series
 
@@ -451,7 +451,7 @@ Source: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server
 - Unrecognized templates fall back to a generic tool-call handler (log line `Chat format: Generic`).
 - Reasoning: returned in `reasoning_content`; flags `--reasoning-format`, `-rea, --reasoning [on|off|auto]`, `--reasoning-effort`, `--reasoning-budget N`.
 - Responses include a `timings` object (`cache_n`, `prompt_n`, `prompt_ms`, ...).
-- Experimental built-in agent features exist (`--tools`, `--mcp-servers-config PATH`). Not needed for Hearth; both restrict CORS to localhost when enabled.
+- Experimental built-in agent features exist (`--tools`, `--mcp-servers-config PATH`). Not needed for Saraswati; both restrict CORS to localhost when enabled.
   Sources: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md , https://raw.githubusercontent.com/ggml-org/llama.cpp/master/docs/function-calling.md
 
 ---
@@ -490,7 +490,7 @@ llmfit plan "Qwen/Qwen2.5-Coder-0.5B-Instruct" --context 8192 --json
 ### Windows notes
 
 - "**Windows** -- RAM and CPU detection works. NVIDIA GPU detection via `nvidia-smi` if installed." It shells out to `nvidia-smi`, which is present on this machine.
-- `gpus[].free_vram_gb` is "`null` when the backend does not report it (Metal, Intel, **Windows**, name-only fallbacks, unified memory)". Hearth must get free VRAM itself (NVML, section 8).
+- `gpus[].free_vram_gb` is "`null` when the backend does not report it (Metal, Intel, **Windows**, name-only fallbacks, unified memory)". Saraswati must get free VRAM itself (NVML, section 8).
   Source: https://raw.githubusercontent.com/AlexsJones/llmfit/main/docs/platform-support.md
 
 ---
@@ -550,7 +550,7 @@ llmfit plan "Qwen/Qwen2.5-Coder-0.5B-Instruct" --context 8192 --json
 | @playwright/test / playwright | 1.66.0 | 2026-12-10 | engines `node >=20` |
 | @tauri-apps/cli | 2.13.1 | 2026-12-12 | `next` tag is 3.0.0-alpha.7 |
 | @tauri-apps/api | 2.13.0 | 2026-11-28 | |
-| ollama (JS SDK) | 0.6.4 | 2026-09-29 | optional; Hearth's client is Rust |
+| ollama (JS SDK) | 0.6.4 | 2026-09-29 | optional; Saraswati's client is Rust |
 
 Source: https://registry.npmjs.org/<package> for each.
 
@@ -564,7 +564,7 @@ Source: https://registry.npmjs.org/<package> for each.
 - Opting into new headless mode uses `channel: 'chromium'`; then `--no-shell` skips the headless shell download.
 - Playwright can also drive installed browsers via `channel: 'msedge'` or `'chrome'` without downloading Chromium. Edge is present on Windows 10, so this is a fallback if the download is blocked.
 - Proxy and mirror variables shown on the page: `HTTPS_PROXY`, `PLAYWRIGHT_DOWNLOAD_HOST`, `PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT`.
-- Playwright tests the web UI in Chromium, not inside the Tauri WebView2 window. That matches the Hearth design (UI served over http://127.0.0.1 by the Rust server).
+- Playwright tests the web UI in Chromium, not inside the Tauri WebView2 window. That matches the Saraswati design (UI served over http://127.0.0.1 by the Rust server).
   Source: https://raw.githubusercontent.com/microsoft/playwright/main/docs/src/browsers.md
 
 ---
@@ -674,7 +674,7 @@ tauri::Builder::default()
 }
 ```
 
-- **Could not verify** the exact `remote.urls` pattern for `http://127.0.0.1:<port>`. If the Hearth UI talks to its Rust server only over HTTP, no capability is needed and the web UI stays testable in a plain browser.
+- **Could not verify** the exact `remote.urls` pattern for `http://127.0.0.1:<port>`. If the Saraswati UI talks to its Rust server only over HTTP, no capability is needed and the web UI stays testable in a plain browser.
   Sources: https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-utils/src/config.rs , https://v2.tauri.app/security/capabilities/
 
 ### Sidecar
@@ -812,7 +812,7 @@ Transport table from the README:
 | Streamable HTTP (client) | `transport-streamable-http-client-reqwest` | Built on `reqwest` |
 | Worker / in-process | `transport-worker` | |
 
-Suggested Cargo lines for Hearth (assembled from the feature list; not copied from docs):
+Suggested Cargo lines for Saraswati (assembled from the feature list; not copied from docs):
 
 - Client: `rmcp = { version = "3.13", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest-native-tls"] }`. The example crate uses `"reqwest"` (rustls + aws-lc, see the NASM note above); `reqwest-native-tls` avoids that. **Could not verify** by building that this feature combination compiles.
 - Tiny stdio server: `rmcp = { version = "3.13", features = ["server", "macros", "transport-io"] }` plus `schemars = "1"`, `serde`, `tokio` with `macros, rt-multi-thread, io-std`.
@@ -1064,7 +1064,7 @@ pip install unsloth
 - So native Windows is documented and supported through Conda + pip. A **uv venv instead of Conda is not documented** for Windows; **could not verify** it, though the "pip install unsloth may be enough" sentence suggests it works once torch is installed. Proposed, untested: `uv venv --python 3.12`, then `uv pip install torch==2.14.1 torchvision --index-url https://download.pytorch.org/whl/cu132`, then `uv pip install unsloth`. The docs' Miniconda step runs a silent installer, which is per-user by default (unverified, from memory).
 - "currently vLLM does not support Windows directly but only via WSL or Linux" (affects GRPO).
 - Docker and WSL are the other documented routes; neither is installed on this machine. For Blackwell / 50-series the docs point to the same `unsloth/unsloth` Docker image and a Blackwell blog post.
-- Unsloth Studio / Desktop is a separate app: `irm https://unsloth.ai/install.ps1 | iex` or `winget install --id UnslothAI.Unsloth -e`; launch with `unsloth studio`. **Could not verify** whether its installer needs admin. Not needed for Hearth.
+- Unsloth Studio / Desktop is a separate app: `irm https://unsloth.ai/install.ps1 | iex` or `winget install --id UnslothAI.Unsloth -e`; launch with `unsloth studio`. **Could not verify** whether its installer needs admin. Not needed for Saraswati.
 - The sample script on the page sets `dataset_num_proc = 1`; the page gives no explanation.
 - xformers 0.0.36 on PyPI ships only `xformers-0.0.36-py3-none-any.whl` and an sdist (no `win_amd64` wheel). **Could not verify** whether that wheel carries CUDA kernels or what it does on Windows; Unsloth falls back when xformers is unavailable (its banner prints `FA [Xformers = ...]`).
   Sources: https://unsloth.ai/docs/get-started/install/windows-installation.md , https://pypi.org/pypi/unsloth/json , https://pypi.org/pypi/xformers/json , https://pypi.org/pypi/triton-windows/json
@@ -1101,7 +1101,7 @@ transformers 5.27.1 (Python >= 3.11), peft 0.22.0, huggingface-hub 2.7.0, gguf 0
 | # | Item | Why it matters | How to close it |
 |---|---|---|---|
 | 1 | Ollama: are streamed `tool_calls` entries always complete, and when is `tool_calls[].id` set | client parser design | one streamed tool-call request against a local model, log raw NDJSON |
-| 2 | Ollama: whether the MLX (CUDA) zip is needed | 927 MB extra download | check `runner` in `/api/ps` for the models Hearth ships with |
+| 2 | Ollama: whether the MLX (CUDA) zip is needed | 927 MB extra download | check `runner` in `/api/ps` for the models Saraswati ships with |
 | 3 | llama.cpp: default port 9931 at tag b12977 (read from master README) | port collisions, health checks | always pass `--port`; confirm with `llama-server --help` |
 | 4 | llmfit `cargo install` support | alternative install route | not needed; use the signed zip |
 | 5 | uv vs the Microsoft Store Python stub | wrong interpreter picked | always pass `--python 3.12` after `uv python install 3.12` |

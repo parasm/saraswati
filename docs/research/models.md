@@ -28,7 +28,7 @@ Machine: Windows 10 Pro, Ryzen 7 9700X, 32 GB RAM (about 21 GB free), RTX 5060 T
    (open since 2026-02-27, renderer/parser format mismatch, users still reporting it in
    September 2026). Gemma 4: issue #18468 (open since 2026-09-15, renderer drops tool parameters
    named `description`, `type`, `properties`, `required` or `nullable`). Tool calls must be
-   verified by Hearth's own tests per model and per Ollama version; do not trust the "tools" badge.
+   verified by Saraswati's own tests per model and per Ollama version; do not trust the "tools" badge.
    Sources: https://github.com/ollama/ollama/issues/14493 ,
    https://api.github.com/repos/ollama/ollama/issues/18468
 3. **gpt-oss:20b does not satisfy the sizing rule in Ollama** (14 GB file). It only fits as a

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hearth",
+  "productName": "Saraswati",
   "version": "0.1.0",
-  "identifier": "dev.hearth.app",
+  "identifier": "dev.saraswati.app",
   "build": {
     "frontendDist": "../../web/dist"
   },
@@ -19,8 +19,8 @@
     "shortDescription": "Local models on your own GPU",
     "resources": {
       "../../web/dist/": "web/",
-      "../../target/release/hearth.exe": "hearth.exe",
-      "../../target/release/hearth-sauron-bridge.exe": "hearth-sauron-bridge.exe"
+      "../../target/release/saraswati.exe": "saraswati.exe",
+      "../../target/release/saraswati-sauron-bridge.exe": "saraswati-sauron-bridge.exe"
     },
     "windows": {
       "nsis": {

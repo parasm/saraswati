@@ -224,6 +224,8 @@ export interface ToolInfo {
   set: string;
   tier: Tier;
   always_allow: boolean;
+  /** False for tools that must ask every time. Absent on older servers, which means true. */
+  always_allow_eligible?: boolean;
   source: 'builtin' | 'mcp' | 'sauron';
 }
 
@@ -232,6 +234,8 @@ export interface Policy {
   write_roots: string[];
   always_allow: string[];
   approval_timeout_secs: number;
+  /** Program names run_command may start. Absent on older servers. */
+  allowed_programs?: string[];
 }
 
 export interface McpStatus {

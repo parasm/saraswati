@@ -1,4 +1,4 @@
-# Release Hearth to "prod" on this PC: build the latest version, install it where a double-click
+# Release Saraswati to "prod" on this PC: build the latest version, install it where a double-click
 # finds it, refresh the shortcuts, and push the commits.
 #
 #   .\scripts\release.ps1            build everything, install, push
@@ -9,13 +9,13 @@
 # What it does, in order:
 #   1. builds the web UI (web\dist), the Rust workspace (target\release) and the Tauri shell
 #      with its installer (app\src-tauri\target\release\bundle\nsis);
-#   2. copies the app to %LOCALAPPDATA%\Programs\Hearth (no admin rights, no registry changes);
-#   3. writes %USERPROFILE%\.hearth\install.json so the installed app finds tools\ and the project;
-#   4. creates or refreshes "Hearth" shortcuts on the Desktop and in the Start menu;
+#   2. copies the app to %LOCALAPPDATA%\Programs\Saraswati (no admin rights, no registry changes);
+#   3. writes %USERPROFILE%\.saraswati\install.json so the installed app finds tools\ and the project;
+#   4. creates or refreshes "Saraswati" shortcuts on the Desktop and in the Start menu;
 #   5. runs `git push` if this repo has a remote. It never commits for you: uncommitted changes
 #      are reported, and the build still uses what is on disk.
 #
-# Your conversations, settings and models are in %USERPROFILE%\.hearth and %USERPROFILE%\.ollama.
+# Your conversations, settings and models are in %USERPROFILE%\.saraswati and %USERPROFILE%\.ollama.
 # This script never touches them.
 
 param(
@@ -26,8 +26,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$installDir = Join-Path $env:LOCALAPPDATA 'Programs\Hearth'
-$installedExe = Join-Path $installDir 'Hearth.exe'
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\Saraswati'
+$installedExe = Join-Path $installDir 'Saraswati.exe'
 $env:Path = "$env:USERPROFILE\.cargo\bin;$root\tools\node;$env:Path"
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
@@ -60,24 +60,24 @@ try {
         } finally { Pop-Location }
     }
 
-    $shellExe = Join-Path $root 'app\src-tauri\target\release\hearth-app.exe'
+    $shellExe = Join-Path $root 'app\src-tauri\target\release\saraswati-app.exe'
     $webDist = Join-Path $root 'web\dist'
-    foreach ($needed in @($shellExe, (Join-Path $webDist 'index.html'), (Join-Path $root 'target\release\hearth.exe'))) {
+    foreach ($needed in @($shellExe, (Join-Path $webDist 'index.html'), (Join-Path $root 'target\release\saraswati.exe'))) {
         if (-not (Test-Path $needed)) { throw "Missing build output: $needed. Run without -NoBuild." }
     }
 
     Step "Installing to $installDir"
     # Stop only the installed copy (matched by its full path), and remember to start it again.
-    $running = @(Get-Process -Name 'Hearth' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installedExe })
+    $running = @(Get-Process -Name 'Saraswati' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installedExe })
     $wasRunning = $running.Count -gt 0
     foreach ($process in $running) {
-        Write-Host "Stopping the installed Hearth (pid $($process.Id))"
+        Write-Host "Stopping the installed Saraswati (pid $($process.Id))"
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit(5000) | Out-Null
     }
     New-Item -ItemType Directory -Force $installDir | Out-Null
     Copy-Item $shellExe $installedExe -Force
-    foreach ($tool in @('hearth.exe', 'hearth-sauron-bridge.exe', 'hearth-mcp-test.exe')) {
+    foreach ($tool in @('saraswati.exe', 'saraswati-sauron-bridge.exe', 'saraswati-mcp-test.exe')) {
         $source = Join-Path $root "target\release\$tool"
         if (Test-Path $source) { Copy-Item $source (Join-Path $installDir $tool) -Force }
     }
@@ -85,13 +85,13 @@ try {
     if (Test-Path $webTarget) { Remove-Item $webTarget -Recurse -Force }
     Copy-Item $webDist $webTarget -Recurse -Force
 
-    $dataDir = Join-Path $env:USERPROFILE '.hearth'
+    $dataDir = Join-Path $env:USERPROFILE '.saraswati'
     New-Item -ItemType Directory -Force $dataDir | Out-Null
     $record = [ordered]@{
         project_dir  = $root
         tools_dir    = (Join-Path $root 'tools')
         installed_at = (Get-Date).ToString('s')
-        version      = (& (Join-Path $installDir 'hearth.exe') --version)
+        version      = (& (Join-Path $installDir 'saraswati.exe') --version)
     }
     # Written without a byte-order mark so any JSON reader accepts it.
     [System.IO.File]::WriteAllText((Join-Path $dataDir 'install.json'), ($record | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
@@ -99,14 +99,14 @@ try {
     Step 'Refreshing shortcuts'
     $shell = New-Object -ComObject WScript.Shell
     $targets = @(
-        (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hearth.lnk'),
-        (Join-Path ([Environment]::GetFolderPath('Programs')) 'Hearth.lnk')
+        (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Saraswati.lnk'),
+        (Join-Path ([Environment]::GetFolderPath('Programs')) 'Saraswati.lnk')
     )
     foreach ($path in $targets) {
         $shortcut = $shell.CreateShortcut($path)
         $shortcut.TargetPath = $installedExe
         $shortcut.WorkingDirectory = $installDir
-        $shortcut.Description = 'Hearth: local models on your own GPU'
+        $shortcut.Description = 'Saraswati: local models on your own GPU'
         $shortcut.Save()
         Write-Host "Shortcut: $path"
     }
@@ -128,7 +128,7 @@ try {
     Write-Host "Installed: $installedExe"
     $installer = Get-ChildItem (Join-Path $root 'app\src-tauri\target\release\bundle\nsis') -Filter '*setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($installer) { Write-Host "Installer for other PCs: $($installer.FullName)" }
-    Write-Host 'Open Hearth from the Desktop shortcut or the Start menu.'
+    Write-Host 'Open Saraswati from the Desktop shortcut or the Start menu.'
     if ($Launch -or $wasRunning) { Start-Process $installedExe }
 } finally {
     Pop-Location

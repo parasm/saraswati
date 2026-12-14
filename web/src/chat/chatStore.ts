@@ -111,6 +111,8 @@ export interface ChatState {
   draft: Draft;
   /** Per-conversation thinking preference: true, false, or absent for the model's default. */
   think: Record<string, boolean>;
+  /** What the server says about each tool (tier, whether "always allow" is possible). */
+  toolInfo: Record<string, ToolInfo>;
 }
 
 const THINK_KEY = 'saraswati.think';
@@ -133,6 +135,7 @@ export const chatStore = createStore<ChatState>({
   convs: {},
   draft: { model: null, system_prompt: null, tool_set: null },
   think: loadThink(),
+  toolInfo: {},
 });
 
 function emptyConv(id: string): ConvState {
@@ -183,7 +186,9 @@ let toolsCache: ToolInfo[] | null = null;
 async function loadTools(): Promise<ToolInfo[]> {
   if (!toolsCache) {
     try {
-      toolsCache = (await api<ToolsResponse>('/tools')).tools;
+      const tools = (await api<ToolsResponse>('/tools')).tools;
+      toolsCache = tools;
+      chatStore.set((s) => ({ ...s, toolInfo: Object.fromEntries(tools.map((t) => [t.name, t])) }));
     } catch {
       return [];
     }
@@ -226,7 +231,10 @@ function toolFromHistory(
       ...base,
       state: 'denied',
       decision: audit.result_summary === 'cancelled' ? 'cancelled' : audit.decision,
-      denyReason: audit.result_summary === 'cancelled' ? 'The turn was stopped.' : audit.result_summary ?? text,
+      denyReason:
+        audit.result_summary === 'cancelled'
+          ? 'The turn was stopped.'
+          : (audit.result_summary ?? (audit.decision === 'denied' ? 'You denied this action.' : text)),
     };
   }
   if (!result) {
@@ -683,6 +691,8 @@ function withOptimisticUser(messages: ViewMessage[], request: TurnRequest): View
 }
 
 function beginTurn(id: string, change: (messages: ViewMessage[]) => ViewMessage[]): void {
+  // Approval cards need to know which tools may be "always allowed".
+  void loadTools();
   updateConv(id, (c) => ({
     ...c,
     messages: change(c.messages),

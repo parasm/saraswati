@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["app/src-tauri"]
-members = ["crates/hearth-core", "crates/hearth-server", "crates/hearth-cli", "crates/hearth-mcp-test", "bridges/sauron"]
+members = ["crates/saraswati-core", "crates/saraswati-server", "crates/saraswati-cli", "crates/saraswati-mcp-test", "bridges/sauron"]
 
 [workspace.package]
 version = "0.1.0"

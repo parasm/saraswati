@@ -4,17 +4,17 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 
 ```
                        ┌──────────────── one UI, two ways in ────────────────┐
-  hearth (CLI)         │  browser at http://127.0.0.1:7777      Hearth.exe   │
+  saraswati (CLI)         │  browser at http://127.0.0.1:7777      Saraswati.exe   │
   doctor, probe,       │  (also over Tailscale if switched on)  (Tauri shell:│
   models, chat,        │                                         window+tray)│
   bench, serve, ...    └───────────────┬─────────────────────────────┬───────┘
         │                              │ HTTP + SSE, bearer token    │ runs the
         │                     ┌────────▼─────────────────────────────▼──┐ server
-        │                     │ hearth-server: REST + SSE, serves web/  │ in-process
+        │                     │ saraswati-server: REST + SSE, serves web/  │ in-process
         │                     └────────┬─────────────────────────────────┘
         └──────────────┬───────────────┘
                 ┌──────▼───────────────────────────────────────────────────────┐
-                │ hearth-core (all logic)                                      │
+                │ saraswati-core (all logic)                                      │
                 │  agent ── permissions ── tools ── mcp (rmcp client)          │
                 │    │          │            │         ├─ any MCP server       │
                 │    │          │            │         └─ bridges/sauron       │
@@ -31,13 +31,13 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 
 | Path | What it is |
 |---|---|
-| `crates/hearth-core` | Library with everything that matters. No UI code. |
-| `crates/hearth-server` | axum server over core: JSON routes, server-sent events for turns, pulls and benchmarks; serves the built web UI. A library, so the CLI and the shell run it in-process. |
-| `crates/hearth-cli` | The `hearth` binary. Every feature is reachable here, which is what makes the build checkable without a screen. |
-| `web/` | React + Vite + TypeScript. Talks only to `hearth-server`. All assets bundled. |
+| `crates/saraswati-core` | Library with everything that matters. No UI code. |
+| `crates/saraswati-server` | axum server over core: JSON routes, server-sent events for turns, pulls and benchmarks; serves the built web UI. A library, so the CLI and the shell run it in-process. |
+| `crates/saraswati-cli` | The `saraswati` binary. Every feature is reachable here, which is what makes the build checkable without a screen. |
+| `web/` | React + Vite + TypeScript. Talks only to `saraswati-server`. All assets bundled. |
 | `app/` | Tauri 2 shell: a native window and tray icon pointed at the local server. Separate Cargo workspace. |
 | `bridges/sauron` | MCP server (stdio) that turns Sauron's `sauron://` deeplinks into tools. |
-| `crates/hearth-mcp-test` | Tiny MCP server for the acceptance check. |
+| `crates/saraswati-mcp-test` | Tiny MCP server for the acceptance check. |
 | `lab/` | Python via uv, one environment per tool (v2). |
 | `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push). |
 
@@ -62,14 +62,14 @@ The model is untrusted; `permissions.rs` decides. Paths are canonicalized (links
 before they are compared with the allowed folders. Command lines are split into every
 segment a shell would run (pipes, `&&`, `;`, subshells, substitutions) and each is checked.
 Credentials, elevation, package and service managers, disk, boot and power commands,
-listeners, and Hearth's own data are refused in code, not by asking the model nicely.
+listeners, and Saraswati's own data are refused in code, not by asking the model nicely.
 MCP and Sauron tools are Ask-tier until one is marked "always allow". The server binds
 127.0.0.1 (plus the Tailscale address only if remote access is switched on), needs a token
 on every API call, checks the `Host` header, and sends no CORS headers.
 
 ## State
 
-Everything Hearth owns is in `~/.hearth`: `hearth.db` (conversations, messages, audit,
+Everything Saraswati owns is in `~/.saraswati`: `saraswati.db` (conversations, messages, audit,
 settings, per-model defaults, benchmarks, jobs), `mcp.json`, `models/gguf`, logs, PID files.
 Model weights pulled through Ollama are in `~/.ollama`. The runtimes are unpacked archives in
 the repo's `tools/` folder. Nothing is installed system-wide.
@@ -78,6 +78,6 @@ the repo's `tools/` folder. Nothing is installed system-wide.
 
 One trait (`providers::Provider`) over streaming chat with tool calls. Ollama's adapter uses
 its native API (pulls, loaded-model state, per-request context). The OpenAI-compatible
-adapter covers llama.cpp's `llama-server` and anything else that speaks that API. Hearth
+adapter covers llama.cpp's `llama-server` and anything else that speaks that API. Saraswati
 starts llama-server on demand with the flags a model was imported with (for example
 `--n-cpu-moe` for a mixture-of-experts model), and keeps one model on the GPU at a time.

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { prettyJson } from '../lib/format';
 import { IconAlert, IconCheck, IconChevronRight, IconLock, IconShield, IconTools, IconX } from '../ui/icons';
-import { answerApproval, type ToolView } from './chatStore';
+import { useStore } from '../lib/store';
+import { answerApproval, chatStore, type ToolView } from './chatStore';
 
 const DENIED_TITLE: Record<string, string> = {
   denied: 'Denied',
@@ -47,6 +48,8 @@ function stateLabel(tool: ToolView): string {
 /** One tool call: what was asked for, who decided, and what came back. */
 export function ToolCard({ tool, conversationId }: { tool: ToolView; conversationId: string }) {
   const [open, setOpen] = useState(false);
+  // Some tools must ask every time; the server says which.
+  const canAlways = useStore(chatStore, (s) => s.toolInfo[tool.name]?.always_allow_eligible !== false);
   const waiting = tool.state === 'waiting';
   const failed = tool.state === 'done' && tool.ok === false;
   const tone = waiting ? 'waiting' : tool.state === 'denied' ? 'denied' : failed ? 'failed' : tool.state === 'done' ? 'done' : 'active';
@@ -176,16 +179,22 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
                 >
                   Deny
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-quiet"
-                  disabled={tool.answering}
-                  onClick={() => answer(true, true)}
-                  data-testid="tool-always"
-                  title={`Allow now, and stop asking for ${tool.name}`}
-                >
-                  Always allow {tool.name}
-                </button>
+                {canAlways ? (
+                  <button
+                    type="button"
+                    className="btn btn-quiet"
+                    disabled={tool.answering}
+                    onClick={() => answer(true, true)}
+                    data-testid="tool-always"
+                    title={`Allow now, and stop asking for ${tool.name}`}
+                  >
+                    Always allow {tool.name}
+                  </button>
+                ) : (
+                  <span className="hint" data-testid="tool-always-unavailable">
+                    {tool.name} asks every time.
+                  </span>
+                )}
                 {tool.answering && <span className="spinner" />}
               </div>
               {tool.answerError && (

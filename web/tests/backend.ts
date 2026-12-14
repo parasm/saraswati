@@ -13,11 +13,11 @@ export const REPO = path.resolve(here, '..', '..');
 
 // --- the three things that change when the backend is renamed ------------------------------------
 /** The test copy of the server binary (never target/release: the lead rebuilds that one). */
-const BINARY = path.join(REPO, 'target', 'ui-test', 'hearth.exe');
+const BINARY = path.join(REPO, 'target', 'ui-test', 'saraswati.exe');
 /** Prefix of the environment variables: <PREFIX>_DATA_DIR, <PREFIX>_PROJECT_DIR, <PREFIX>_WEB_DIR. */
-const ENV_PREFIX = 'HEARTH';
+const ENV_PREFIX = 'SARASWATI';
 /** The line `serve` prints once it is listening. */
-const SERVING_LINE = /is serving at (http:\/\/127\.0\.0\.1:(\d+)\/#token=([0-9a-fA-F]+))/;
+const SERVING_LINE = /Saraswati is serving at (http:\/\/127\.0\.0\.1:(\d+)\/#token=([0-9a-fA-F]+))/;
 // --------------------------------------------------------------------------------------------------
 
 export const FAST_MODEL = 'qwen3.5:4b-q4_K_M';

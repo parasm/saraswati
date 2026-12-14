@@ -1,5 +1,5 @@
 [package]
-name = "hearth-sauron-bridge"
+name = "saraswati-sauron-bridge"
 description = "MCP server (stdio) that exposes Sauron's deeplink actions as tools, without touching Sauron"
 version.workspace = true
 edition.workspace = true

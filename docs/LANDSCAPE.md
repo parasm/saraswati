@@ -22,7 +22,7 @@ per-token attention state that grows with context length) stay inside about 13 G
 Inside that budget a 9B to 12B model at 4 bits per weight fits with 32k to 128k tokens of context,
 and a 27B model fits only in a 2 to 3 bit form. Outside it, a dense model loses about half its
 speed as soon as a few layers leave the GPU, while a mixture-of-experts model with about 3B active
-parameters loses about a third. Hearth therefore uses two runtimes that are both built on
+parameters loses about a third. Saraswati therefore uses two runtimes that are both built on
 llama.cpp: Ollama first, for everyday models and model management, and `llama-server` second, for
 the controls Ollama does not expose. vLLM cannot run on this Windows install, Unsloth Studio is
 not used, and LM Studio or TabbyAPI can be attached later through a generic OpenAI-compatible
@@ -30,7 +30,7 @@ adapter. The working quantization is 4-bit GGUF: the measurements found put 4-bi
 points of full precision on a knowledge benchmark, with a measurable drop at 3 bits and unreliable
 tool calling at about 2 bits unless the model was trained for low precision. The five models
 picked are Qwen3.5-4B, Qwen3.5-9B, Gemma 4 12B (QAT), Bonsai 2 27B, and Qwen3.6-35B-A3B with its
-experts in system RAM. Two things stay open until Hearth measures them itself: no speed figure for
+experts in system RAM. Two things stay open until Saraswati measures them itself: no speed figure for
 an RTX 5060 Ti was found, and both daily-driver families have open tool-calling bugs in Ollama
 with no independent benchmark to rank them.
 
@@ -40,7 +40,7 @@ A runtime is the program that loads model weights and serves completions over a 
 The decisions:
 
 1. **Ollama is the primary runtime** for everyday models. Its model library, pull with progress,
-   loaded-model state and one-command install fit Hearth's model management and its acceptance
+   loaded-model state and one-command install fit Saraswati's model management and its acceptance
    checks. Context length is always set explicitly per model, because Ollama defaults to 4k on any
    card under 24 GiB.
 2. **llama.cpp `llama-server` is the second provider**, used where Ollama lacks a lever: MoE
@@ -50,7 +50,7 @@ The decisions:
 3. **Any OpenAI-compatible URL is the third adapter**, which is how LM Studio or TabbyAPI could be
    attached later. **vLLM and Unsloth Studio are not used.**
 
-| Runtime | Best at | Windows | Version found | Licence | Hearth |
+| Runtime | Best at | Windows | Version found | Licence | Saraswati |
 |---|---|---|---|---|---|
 | Ollama | Zero-config install, curated library, pull and run, `keep_alive` lifecycle | Native, per-user, no admin | v0.40.22 (2026-12-05) | MIT | Primary |
 | llama.cpp `llama-server` | Every lever as a per-model flag, newest architectures first, router mode | Native prebuilt CUDA zips | v1.1.1 (2026-12-04); nightly b13171 (2026-12-11) | MIT | Second provider, Lab tools |
@@ -63,7 +63,7 @@ The decisions:
 
 On this PC Ollama is a manager around llama.cpp: releases bump the bundled build explicitly
 (b12973 in v0.40.21), so it lags upstream by days to weeks. Releases arrive about twice a week, so
-Hearth pins a version.
+Saraswati pins a version.
 
 - Windows: requires "Windows 10 22H2 or newer" and NVIDIA driver 551.61 or newer, and installs per
   user without admin. A standalone `ollama-windows-amd64.zip` (1.77 GB) exists "for embedding
@@ -97,7 +97,7 @@ with a stable C API commitment; the v1.1.1 release points at nightly build b1297
   and `GET /models/sse` streams progress. Each model is a child process, so an unload or crash
   frees its VRAM completely. `--models-max` defaults to 4; here it is 1.
 - Port: the default differs between the master README (9931) and older releases (8080) and could
-  not be verified at the pinned build, so Hearth always passes `--host` and `--port`.
+  not be verified at the pinned build, so Saraswati always passes `--host` and `--port`.
 - Lab tools: `llama-quantize.exe` and `llama-imatrix.exe` are in the zip. `convert_hf_to_gguf.py`
   is not; it needs a source checkout of the matching tag and its own Python environment, because
   its pins (torch 2.11.0 CPU, transformers 4.57.6) conflict with the fine-tuning environment.
@@ -118,7 +118,7 @@ with a stable C API commitment; the v1.1.1 release points at nightly build b1297
   AGPL-3.0 server that calls itself "a hobby project", and no GGUF.
 - **Unsloth Studio.** A beta desktop app for no-code fine-tuning and for running Unsloth's GGUFs,
   "powered by llama.cpp", with near-daily releases and an AGPL-3.0 UI. It is a competing app
-  wrapping `llama-server`, so Hearth does not use it as a runtime, but it does use Unsloth's GGUFs
+  wrapping `llama-server`, so Saraswati does not use it as a runtime, but it does use Unsloth's GGUFs
   and model documentation, the best-documented quant source found.
 
 ### 2.4 The research recommended the opposite order
@@ -129,7 +129,7 @@ per-device memory estimates, new architectures land there first, and Ollama is "
 wrapper with fewer controls" (4k default context, global KV type, no MoE control).
 
 The lead chose Ollama first for fit with the app rather than breadth of levers. Ollama's library,
-pull with progress, loaded-model state and one-command install fit Hearth's model management and
+pull with progress, loaded-model state and one-command install fit Saraswati's model management and
 its acceptance checks, and the first three are documented endpoints (`/api/tags`, `/api/pull`,
 `/api/ps`). The research's objections are handled rather than ignored: context is set explicitly
 on every model, and every lever Ollama lacks is reached through `llama-server`. The remaining
@@ -140,7 +140,7 @@ and its KV-cache type cannot differ between models.
 
 Quantization stores each weight in fewer bits than the 16-bit original (BF16), trading accuracy
 for size. Bits per weight (bpw) is the average over the file. GGUF is llama.cpp's single-file
-model format, the only one both of Hearth's runtimes load. Two measures appear below: KL
+model format, the only one both of Saraswati's runtimes load. Two measures appear below: KL
 divergence (KLD) is how far the quantized model's next-token probabilities are from the full
 model's (lower is better), and top-1 agreement is how often both pick the same next token.
 
@@ -203,7 +203,7 @@ BF16. Conversion matters: Unsloth reports that naive conversion of the QAT check
 accuracy" (top-1 agreement of 88.76% for its conversion against 74.08% for the naive one on the
 12B, https://unsloth.ai/docs/models/gemma-4/qat). Whether Google's official GGUF matches the naive
 numbers: could not verify. The research did not establish which conversion the Ollama `-qat` tag
-carries, so Hearth's benchmark has to judge it.
+carries, so Saraswati's benchmark has to judge it.
 
 ### 3.4 EXL3 and AWQ
 
@@ -272,7 +272,7 @@ post-training IQ2_XXS of the same base model. That is a vendor claim
 | Speculative decoding | Modelfile `PARAMETER draft_num_predict N` | `--spec-type`, `--spec-draft-n-max` |
 | Keep-alive, unload | `keep_alive`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_LOADED_MODELS` | `--sleep-idle-seconds`; router load and unload |
 
-Ollama server variables are set per user on Windows and need the server restarted. When Hearth
+Ollama server variables are set per user on Windows and need the server restarted. When Saraswati
 starts Ollama as a child process it sets them in the child's environment instead.
 
 ### 4.1 Context length against KV-cache memory
@@ -303,11 +303,11 @@ plain dense model). All are calculations, not measurements, to be confirmed on f
 - Gemma 4 uses sliding-window attention (most layers see only the last 1,024 tokens), and
   llama.cpp trims the cache for those layers by default. If a runtime does not trim, Gemma 4 12B
   would need about 11 GB of KV at 32k and would not fit, so the first load must be checked.
-- Ollama: defaults to 4k on this card, so Hearth sets it for every model; `GET /api/ps` shows
+- Ollama: defaults to 4k on this card, so Saraswati sets it for every model; `GET /api/ps` shows
   what was allocated. Changing `num_ctx` between requests forces a reload (unverified, from
   memory).
 - `llama-server`: the default `-c 0` loads the model's trained context and `--fit` then shrinks it
-  to what fits (floor 4096), so Hearth pins `-c` per model. The load log prints the KV size. Its
+  to what fits (floor 4096), so Saraswati pins `-c` per model. The load log prints the KV size. Its
   prompt cache also spends host RAM (`--cache-ram` defaults to 8192 MiB), which MoE experts need.
 
 ### 4.2 KV-cache quantization
@@ -363,7 +363,7 @@ than on a 4080; no 5060 Ti measurement was found (could not verify).
   arguments (GPU layers, context) to leave `--fit-target` (default 1024 MiB) free.
 - When anything runs on the CPU, set threads to the 8 physical cores; more slows generation. On
   Windows the NVIDIA driver can spill VRAM into shared system memory without an error, which
-  looks like a sudden slowdown (unverified, from memory), so Hearth should watch for full VRAM.
+  looks like a sudden slowdown (unverified, from memory), so Saraswati should watch for full VRAM.
 
 ### 4.5 Keeping MoE experts in system RAM
 
@@ -421,7 +421,7 @@ model is loaded on the other. Both expose an explicit call for that.
 ## 5. Model families
 
 The picks are below; fit calculations, context settings and expected VRAM are in
-[MODEL_PLAN.md](MODEL_PLAN.md). Hearth's own tool-calling benchmark chooses between the two
+[MODEL_PLAN.md](MODEL_PLAN.md). Saraswati's own tool-calling benchmark chooses between the two
 daily-driver candidates, for the reasons in section 5.2.
 
 | Role | Pick | Runtime | Size |
@@ -456,7 +456,7 @@ listed by Ollama.
 - **Qwen.** Native context is 262,144 tokens for 3.5, 3.6 and 3.8. The hybrid architecture (one
   full-attention layer in four) keeps its KV cache small. Thinking is on by default per the Qwen
   cards and is switched off with `enable_thinking: false`, but Unsloth says its small Qwen3.5
-  GGUFs default to off, so Hearth always sets it explicitly. Vendor tool scores: BFCL-V4 66.1 (9B)
+  GGUFs default to off, so Saraswati always sets it explicitly. Vendor tool scores: BFCL-V4 66.1 (9B)
   and 50.3 (4B). Unsloth states that "Currently no Qwen3.5 GGUF works in Ollama due to separate
   mmproj vision files" (an mmproj file is the separate vision projector a GGUF needs for image
   input), so Hugging Face GGUFs of Qwen3.x go to `llama-server`.
@@ -495,7 +495,7 @@ On #14493 a collaborator disputed "completely non-functional" and showed a worki
 several fixes were merged, but users were still reporting it in September 2026 and it remains
 open (https://github.com/ollama/ollama/issues/14493). Issue #18468 means a tool whose parameters
 use one of those five common names can lose them (https://github.com/ollama/ollama/issues/18468).
-So the `tools` badge is not trusted: tool calls are verified by Hearth's own tests per model and
+So the `tools` badge is not trusted: tool calls are verified by Saraswati's own tests per model and
 per Ollama version, and that benchmark picks the daily driver.
 
 ### 5.3 Verdicts on the six leads

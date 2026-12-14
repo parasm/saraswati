@@ -173,7 +173,7 @@ pub fn permit(id: &str) -> Result<&'static Action, String> {
         Decision::Allowed(action) => Ok(action),
         Decision::Blocked(blocked) => Err(format!(
             "Refused: `{}` ({}) is blocked in the Sauron bridge because {}. It cannot be run through \
-             Hearth, whatever the approval. The person can do it themselves in Windows or in Sauron.",
+             Saraswati, whatever the approval. The person can do it themselves in Windows or in Sauron.",
             blocked.id, blocked.name, blocked.why
         )),
         Decision::Unknown => Err(format!(

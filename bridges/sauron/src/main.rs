@@ -1,4 +1,4 @@
-//! `hearth-sauron-bridge`: an MCP server over stdio that exposes the Sauron launcher as tools.
+//! `saraswati-sauron-bridge`: an MCP server over stdio that exposes the Sauron launcher as tools.
 //!
 //! Sauron's only outside entry point is the `sauron://` deeplink, so every action here is
 //! `sauron.exe --deeplink "sauron://..."` handed to the instance that is already running. The
@@ -117,14 +117,14 @@ async fn main() -> ExitCode {
     let service = match SauronBridge.serve(stdio()).await {
         Ok(service) => service,
         Err(error) => {
-            eprintln!("hearth-sauron-bridge: could not start serving on stdio: {error}");
+            eprintln!("saraswati-sauron-bridge: could not start serving on stdio: {error}");
             return ExitCode::FAILURE;
         }
     };
     match service.waiting().await {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("hearth-sauron-bridge: stopped with an error: {error}");
+            eprintln!("saraswati-sauron-bridge: stopped with an error: {error}");
             ExitCode::FAILURE
         }
     }

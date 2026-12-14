@@ -1,4 +1,4 @@
-# Hearth
+# Saraswati
 
 Local-LLM desktop app: probe the machine, run models (Ollama, llama.cpp), chat, tools behind a
 permission layer, and a Lab. The assignment is `BRIEF.md`. State lives in `docs/`:
@@ -16,33 +16,33 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 
 ## Gotchas on this machine
 
-- This is **Windows 10 Pro**, not the Ubuntu the brief expected. See `docs/DECISIONS.md` D-001.
+- This machine is **Windows 10 Pro 22H2** and that is its only OS. See `docs/DECISIONS.md` D-001.
 - `bash` on PATH is the WSL launcher with no distro. Use Git Bash
   (`C:\Program Files\Git\bin\bash.exe`) or `scripts\accept.ps1`.
 - `python` on PATH is the Microsoft Store stub (0 bytes). Python comes from uv environments only.
 - User-level tools (node, uv, ollama, llama.cpp, llmfit) are unpacked in `tools/` (git-ignored);
   `scripts/env.sh` puts them on PATH.
 - Sauron (`C:\Users\paras\sauron`, installed copy running) must not be edited or restarted.
-- Never screen-capture the desktop to check UI. Use headless-browser screenshots of Hearth's own pages.
+- Never screen-capture the desktop to check UI. Use headless-browser screenshots of Saraswati's own pages.
 - Git identity is repo-local (`docs/DECISIONS.md` D-004).
 
 ## More commands
 
-- Release to prod (build everything, install to `%LOCALAPPDATA%\Programs\Hearth`, refresh the
+- Release to prod (build everything, install to `%LOCALAPPDATA%\Programs\Saraswati`, refresh the
   Desktop and Start-menu shortcuts, `git push` if a remote exists): `.\scripts\release.ps1`
   (`-Launch`, `-NoBuild`, `-NoPush`). Finish any prod build with it.
-- Server and UI: `hearth serve` prints `http://127.0.0.1:7777/#token=...`. Web UI: `web/`
+- Server and UI: `saraswati serve` prints `http://127.0.0.1:7777/#token=...`. Web UI: `web/`
   (`npm run build`, `npm run test:ui`). Shell: `app/` (`npm run build`), a separate Cargo
   workspace with its own target folder.
-- One tool call through the permission layer, no model: `hearth tool call <name> --args '<json>' --approve allow`.
+- One tool call through the permission layer, no model: `saraswati tool call <name> --args '<json>' --approve allow`.
 
 ## More gotchas
 
-- Hearth's data is `~/.hearth` (database, mcp.json, models/gguf, logs, PID files). Tests and
-  `accept.sh` use `HEARTH_DATA_DIR` pointing at throwaway folders under `target/accept/tmp`.
-- A running `hearth.exe` locks `target\release\hearth.exe` on Windows: stop `hearth serve`
+- Saraswati's data is `~/.saraswati` (database, mcp.json, models/gguf, logs, PID files). Tests and
+  `accept.sh` use `SARASWATI_DATA_DIR` pointing at throwaway folders under `target/accept/tmp`.
+- A running `saraswati.exe` locks `target\release\saraswati.exe` on Windows: stop `saraswati serve`
   before rebuilding, or run a copy.
-- Runtimes are unpacked archives in `tools/` started by `hearth runtime start`; Hearth only
-  stops processes it started (PID files in `~/.hearth/run`).
+- Runtimes are unpacked archives in `tools/` started by `saraswati runtime start`; Saraswati only
+  stops processes it started (PID files in `~/.saraswati/run`).
 - One model at a time: using a llama.cpp model unloads Ollama's, and the other way round.
 - Every `sauron.exe --deeplink` call truncates Sauron's own log (see `docs/SAURON.md`).

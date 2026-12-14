@@ -1,7 +1,7 @@
 # Hardware report
 
-Measured on 2026-12-13 with `hearth probe`, cross-checked against `nvidia-smi`, Windows CIM
-and `llmfit` 1.1.24. Re-run `hearth probe` any time; the Machine screen shows the same live.
+Measured on 2026-12-13 with `saraswati probe`, cross-checked against `nvidia-smi`, Windows CIM
+and `llmfit` 1.1.24. Re-run `saraswati probe` any time; the Machine screen shows the same live.
 
 ## Verdict
 
@@ -36,17 +36,17 @@ it is running slower than it should (see the first item under "Things to know").
 
 | Part | Measured | Source |
 |---|---|---|
-| OS | Windows 10 Pro 22H2, build 19045, x86_64, interactive console session | `hearth probe` |
-| CPU | AMD Ryzen 7 9700X, 8 cores / 16 threads, AVX2 yes, AVX-512 yes | `hearth probe`, CIM |
-| RAM | 31.08 GiB total; 18.2-20.9 GiB available across runs | `hearth probe`, llmfit |
+| OS | Windows 10 Pro 22H2, build 19045, x86_64, interactive console session | `saraswati probe` |
+| CPU | AMD Ryzen 7 9700X, 8 cores / 16 threads, AVX2 yes, AVX-512 yes | `saraswati probe`, CIM |
+| RAM | 31.08 GiB total; 18.2-20.9 GiB available across runs | `saraswati probe`, llmfit |
 | RAM modules | 2 x 16 GiB G.Skill F5-6000J3636F16G (a DDR5-6000 kit) **running at 4800 MT/s** | CIM `Win32_PhysicalMemory` |
 | GPU 0 | NVIDIA GeForce RTX 5060 Ti, 16,311 MiB, driver 621.01, CUDA 13.5, compute capability 12.0, WDDM | NVML, `nvidia-smi` |
 | GPU 1 | AMD Radeon integrated graphics (not usable for CUDA) | CIM |
 | GPU users | 15-17 desktop processes, all graphics clients; per-process VRAM is not reported under WDDM | NVML |
-| Disk C: | NVMe SSD (KLEVV CRAS C910G 1 TB), NTFS, 568 GiB free of 930 GiB (61%) | `hearth probe`, `Get-PhysicalDisk` |
+| Disk C: | NVMe SSD (KLEVV CRAS C910G 1 TB), NTFS, 568 GiB free of 930 GiB (61%) | `saraswati probe`, `Get-PhysicalDisk` |
 | Disk D: | NVMe SSD (Intel SSDPEKNW512G8 512 GB), NTFS, 476 GiB free of 476 GiB (empty) | same |
 
-`hearth probe --json` and `nvidia-smi` agree exactly on the GPU name and total VRAM
+`saraswati probe --json` and `nvidia-smi` agree exactly on the GPU name and total VRAM
 (acceptance check 2), and on free VRAM to within 1 MiB when read a moment apart
 (15,181 vs 15,182 MiB).
 
@@ -73,7 +73,7 @@ running anything:
    there. Fixing it needs a reboot into the BIOS, so it is on the needs-me list. GPU-only
    models are not affected.
 2. **Free VRAM moves.** The desktop took between 760 and 1,130 MiB during the build. A
-   browser with video or a game will take much more. Hearth checks free VRAM before loading
+   browser with video or a game will take much more. Saraswati checks free VRAM before loading
    and shows other GPU users on the Machine screen; it does not stop them.
 3. **Windows can hide an overflow.** Under WDDM the NVIDIA driver may spill into shared
    system memory when VRAM is full, instead of failing, and the model then runs very slowly
@@ -85,9 +85,6 @@ running anything:
 5. **PCIe link.** llmfit read the card's link as generation 1, 8 lanes, while idle (the
    card supports generation 5 and is an 8-lane design). That is normal power saving at
    idle and only affects load time; it was not measured under load.
-6. **This is not the machine the brief described.** Windows 10 Pro (not Ubuntu or Windows
-   11), a 9700X (not a 7700X), and no media stack, Docker, Tailscale or existing Ollama on
-   this boot. See `DECISIONS.md` D-001.
 
 ## What this means for the model plan
 

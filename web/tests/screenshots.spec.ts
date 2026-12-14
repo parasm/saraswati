@@ -1,0 +1,125 @@
+// Saves one screenshot per screen to docs/screenshots (1440x900, headless Chromium), from a
+// private backend with a throwaway data folder. Run with `npm run screenshots`.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { REPO } from './backend';
+import { expect, openApp, send, test, waitForReply } from './fixtures';
+
+const OUT = path.join(REPO, 'docs', 'screenshots');
+
+test('screenshots of every screen', async ({ page, backend }) => {
+  test.setTimeout(600_000);
+  fs.mkdirSync(OUT, { recursive: true });
+  const shot = async (name: string) => {
+    // Let fonts and transitions settle so the picture is the resting state.
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+  };
+
+  // A few older conversations so the list looks like a used app rather than an empty one.
+  for (const title of ['Notes on reading a schematic', 'Draft: letter to the housing society', 'Raga Yaman practice plan', 'Why is my build slow']) {
+    await backend.api('/conversations', { body: { title } });
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, backend);
+
+  // --- chat: empty state ---------------------------------------------------------------------
+  await expect(page.getByTestId('empty-chat')).toBeVisible();
+  await expect(page.getByTestId('model-current')).not.toHaveText(/Loading/, { timeout: 30_000 });
+  await shot('chat-empty');
+
+  // --- chat: a finished exchange with tool cards ----------------------------------------------
+  const notes = path.join(backend.sandbox, 'notes.txt');
+  await send(
+    page,
+    `Read the file ${notes} with the read_file tool, then use the write_file tool to save its text in upper case as shout.txt (relative path shout.txt).`,
+  );
+  const write = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
+  await expect(write).toHaveAttribute('data-state', 'waiting', { timeout: 120_000 });
+  await shot('chat-approval');
+  await write.getByTestId('tool-allow').click();
+  await expect(write).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  await waitForReply(page);
+
+  await send(
+    page,
+    'Thank you. Now, without tools: give me a markdown table of three Indian classical instruments (name, family, one-line description), and a five-line Python function that converts a frequency in hertz to the nearest note name.',
+  );
+  await waitForReply(page);
+  // Show the tool cards and the start of the formatted answer.
+  await page.getByTestId('tool-card').first().scrollIntoViewIfNeeded();
+  await page.getByTestId('thread').evaluate((el) => el.scrollBy(0, -90));
+  await shot('chat');
+
+  // --- chat at 200% ---------------------------------------------------------------------------
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('scale-200').click();
+  await expect(page.getByTestId('scale-value')).toHaveText('200%');
+  await shot('settings-200');
+  await page.getByTestId('nav-chat').click();
+  await expect(page.getByTestId('assistant-message').first()).toBeVisible();
+  await page.getByTestId('tool-card').first().scrollIntoViewIfNeeded();
+  await shot('chat-200');
+
+  // --- a 1080p television at 300% -------------------------------------------------------------
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('scale-300').click();
+  await expect(page.getByTestId('scale-value')).toHaveText('300%');
+  await page.getByTestId('nav-chat').click();
+  await expect(page.getByTestId('assistant-message').first()).toBeVisible();
+  await shot('chat-tv-300');
+  await page.getByTestId('nav-models').click();
+  await expect(page.getByTestId('installed-model').first()).toBeVisible({ timeout: 30_000 });
+  await shot('models-tv-300');
+
+  // --- back to 100% for the other screens -----------------------------------------------------
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('scale-100').click();
+  await expect(page.getByTestId('scale-value')).toHaveText('100%');
+
+  await page.getByTestId('nav-models').click();
+  await expect(page.getByTestId('installed-model').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('recommended-model').first()).toBeVisible();
+  await shot('models');
+
+  await page.getByTestId('nav-machine').click();
+  await expect(page.getByTestId('machine-summary')).toContainText('memory', { timeout: 30_000 });
+  // Let the sparklines collect a few readings.
+  await page.waitForTimeout(14_000);
+  await shot('machine');
+
+  await page.getByTestId('nav-tools').click();
+  await expect(page.getByTestId('tool-row').first()).toBeVisible();
+  await expect(page.getByTestId('audit-row').first()).toBeVisible();
+  await shot('tools');
+  await page.getByTestId('audit-table').scrollIntoViewIfNeeded();
+  await shot('tools-audit');
+
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByTestId('storage-paths')).toBeVisible();
+  await expect(page.getByTestId('provider-status').first()).not.toContainText('Checking', { timeout: 30_000 });
+  await shot('settings');
+
+  // --- light theme, and a laptop-sized window -------------------------------------------------
+  await page.getByTestId('theme-light').click();
+  await shot('settings-light');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId('nav-chat').click();
+  await expect(page.getByTestId('assistant-message').first()).toBeVisible();
+  await page.getByTestId('tool-card').first().scrollIntoViewIfNeeded();
+  await shot('chat-light-1280');
+  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('theme-dark').click();
+
+  // --- the token screen -----------------------------------------------------------------------
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(backend.origin);
+  await expect(page.getByTestId('token-screen')).toBeVisible();
+  await shot('token');
+});

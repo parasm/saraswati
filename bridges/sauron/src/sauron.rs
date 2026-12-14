@@ -16,7 +16,7 @@ pub const NOT_WINDOWS: &str = "Sauron is a Windows program and was not found her
 pub const PROCESS_NAME: &str = "sauron.exe";
 
 /// Overrides where `sauron.exe` is looked for (used by tests).
-pub const EXE_OVERRIDE_VAR: &str = "HEARTH_SAURON_EXE";
+pub const EXE_OVERRIDE_VAR: &str = "SARASWATI_SAURON_EXE";
 
 /// How long the short-lived `--deeplink` process may take to write the link and exit.
 const HAND_OFF_EXIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -33,7 +33,7 @@ fn non_empty(value: Option<OsString>) -> Option<OsString> {
     value.filter(|v| !v.is_empty())
 }
 
-/// `HEARTH_SAURON_EXE` if set, else `%LOCALAPPDATA%\Programs\Sauron\sauron.exe`.
+/// `SARASWATI_SAURON_EXE` if set, else `%LOCALAPPDATA%\Programs\Sauron\sauron.exe`.
 pub fn exe_path_from(override_exe: Option<OsString>, local_app_data: Option<OsString>) -> Option<PathBuf> {
     if let Some(path) = non_empty(override_exe) {
         return Some(PathBuf::from(path));
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_hand_off_file() {
-        let dir = std::env::temp_dir().join(format!("hearth-sauron-bridge-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("saraswati-sauron-bridge-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pending = pending_file_in(&dir);
         let poll = Duration::from_millis(5);

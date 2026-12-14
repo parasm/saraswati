@@ -1,8 +1,8 @@
 {
-  "name": "hearth-app",
+  "name": "saraswati-app",
   "private": true,
   "version": "0.1.0",
-  "description": "Tauri 2 shell for Hearth: a native window and tray around the same web UI",
+  "description": "Tauri 2 shell for Saraswati: a native window and tray around the same web UI",
   "scripts": {
     "icon": "node make-icon.mjs app-icon.png && tauri icon app-icon.png",
     "tauri": "tauri",

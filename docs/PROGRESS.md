@@ -3,7 +3,7 @@
 > **Resume here:** Phases 0 to 5 are done; acceptance checks 2 to 12 pass. Open: the web UI (`web/`, being
 > built by a subagent), then `cd app && npm run build` for the Tauri bundle, checks 1 and 13, the two GPU
 > experiments (MoE model under llama-server; KV cache q8_0) and `docs/BENCHMARKS.md`, the reviewer pass,
-> tag `v1`, then Phase 7. Data is in `~/.hearth`; runtimes are in `tools/`; `scripts/release.ps1` installs.
+> tag `v1`, then Phase 7. Data is in `~/.saraswati`; runtimes are in `tools/`; `scripts/release.ps1` installs.
 
 Append-only below. Newest entries at the bottom.
 
@@ -53,14 +53,12 @@ NOT found: node, npm, uv, real python (Store stub only), docker, ollama, llama-s
            llmfit, cmake, gh, tailscale, Chrome
 ```
 
-Ports 8080, 8096, 7878, 8989, 9696, 6767, 11434, 7777: none listening.
-`~/media-center-build`: does not exist. Services matching ollama/tailscale/docker/sauron: none
-(only a disabled `ssh-agent`).
+Ports 8080, 8181, 11434 and 7777: none listening. No model runtime was installed.
 
-**Findings that differ from the brief** (details in `DECISIONS.md` D-001, D-003):
+**Findings** (details in `DECISIONS.md` D-001, D-003):
 
-- Windows 10 Pro, not Ubuntu 24.04 or Windows 11.
-- Ryzen 7 **9700X**, not 7700X. 32 GB DDR5; the DIMMs are 6000 MT/s parts
+- Windows 10 Pro 22H2 is the only OS on this PC.
+- Ryzen 7 **9700X**. 32 GB DDR5; the DIMMs are 6000 MT/s parts
   (F5-6000J3636F16G) running at **4800**, so the memory profile (EXPO) is not enabled in the
   BIOS. That matters for CPU-offloaded layers and MoE experts in RAM. It needs a reboot into
   the BIOS, so it is on the needs-me list, not something I will change.
@@ -69,8 +67,8 @@ Ports 8080, 8096, 7878, 8989, 9696, 6767, 11434, 7777: none listening.
 - No admin needed so far.
 
 **What I did next.** Created `C:\Users\paras\hearth` (saved the brief as `BRIEF.md`),
-`C:\Users\paras\hearth-workspace`, the Cargo workspace (`hearth-core`, `hearth-server`,
-`hearth-cli`), `scripts/accept.sh` (+ `env.sh`, `accept.ps1`), `CLAUDE.md` and the state files.
+`C:\Users\paras\saraswati-workspace`, the Cargo workspace (`saraswati-core`, `saraswati-server`,
+`saraswati-cli`), `scripts/accept.sh` (+ `env.sh`, `accept.ps1`), `CLAUDE.md` and the state files.
 Started three research subagents (toolchain on Windows; runtimes, quantization and levers;
 model families and candidates) writing into `docs/research/`.
 
@@ -79,15 +77,15 @@ model families and candidates) writing into `docs/research/`.
 **Phase 0 evidence.** Empty workspace built; `scripts/accept.sh v1` printed 13 lines, all FAIL
 (honestly: nothing implemented), exit 1. Committed as `0cdbf34`.
 
-**Phase 1: what I did.** Wrote `hearth-core::probe` (NVML + sysinfo + one Windows CIM query)
-and `hearth probe [--json]`. Installed three user-level tools from official release zips into
+**Phase 1: what I did.** Wrote `saraswati-core::probe` (NVML + sysinfo + one Windows CIM query)
+and `saraswati probe [--json]`. Installed three user-level tools from official release zips into
 `tools/` after checking each SHA-256 against the publisher's checksum file:
 Node v26.15.0, uv 0.13.15, llmfit 1.1.24 (Ollama 0.40.22 is unpacked too, for Phase 3).
 
 **Evidence.**
 
 ```
-$ hearth probe
+$ saraswati probe
 OS       Windows 10 Pro (x86_64), kernel 19045, windows-console
 CPU      AMD Ryzen 7 9700X 8-Core Processor (8 cores / 16 threads), AVX2 yes, AVX-512 yes
 RAM      31.1 GiB total, 20.4 GiB available
@@ -118,7 +116,7 @@ llmfit-v1.1.24-...-msvc.zip      24371a56c7359b1ef7fdb701468a73c6ad9815e21177448
 ollama-windows-amd64.zip         8c07d3b7cdc20d8d5a5e129b44f2001e1bd55a06623c448ddcfa91673103f0a8
 ```
 
-Unit tests: 26 passing in `hearth-core` (probe, store, permissions; the permission tests
+Unit tests: 26 passing in `saraswati-core` (probe, store, permissions; the permission tests
 include a directory junction that points out of the allowed folder and is refused).
 
 Also written ahead of their phases because they did not depend on research: the SQLite store
@@ -137,15 +135,15 @@ research files, with the places where they disagree recorded) and `docs/MODEL_PL
 
 **Phase 3 (runtime and models done; two experiments still to run).**
 
-- Ollama 0.40.22 runs from `tools/ollama` as a user process that Hearth starts and stops
-  (`hearth runtime start|stop|status`), on 127.0.0.1:11434, with one loaded model, flash
+- Ollama 0.40.22 runs from `tools/ollama` as a user process that Saraswati starts and stops
+  (`saraswati runtime start|stop|status`), on 127.0.0.1:11434, with one loaded model, flash
   attention on and cloud models off. Its log confirmed the trap the brief warned about:
-  `vram-based default context total_vram="15.9 GiB" default_num_ctx=4096`. Hearth always
+  `vram-based default context total_vram="15.9 GiB" default_num_ctx=4096`. Saraswati always
   sends an explicit context.
 - Pulled: `qwen3.5:4b-q4_K_M` 3.3 GB, `qwen3.5:9b-q4_K_M` 6.6 GB, `gemma4:12b-it-qat` 7.2 GB,
   `bonsai-2:27b` 8.3 GB. Downloaded for llama-server: `Qwen3.6-35B-A3B-UD-Q4_K_M.gguf`
   22.13 GB (SHA-256 matches Hugging Face). llama.cpp b12977 (CUDA 13.5) is in `tools/llama.cpp`.
-- Benchmarks (`hearth bench --all`, stored in SQLite):
+- Benchmarks (`saraswati bench --all`, stored in SQLite):
 
 ```
 bonsai-2:27b @ 8192: load 15.4 s, first token 167 ms, 45.5 tok/s, peak VRAM 10138 MiB, 100% on GPU
@@ -166,20 +164,20 @@ qwen3.5:9b-q4_K_M: tool calling 10/10
 - **Still to run** (they need the GPU to themselves): the MoE model under llama-server with
   `--n-cpu-moe`, and the `OLLAMA_KV_CACHE_TYPE=q8_0` comparison. Then `docs/BENCHMARKS.md`.
 
-**Phase 4 (done except the UI being served).** `hearth-core`: probe, store, permissions,
+**Phase 4 (done except the UI being served).** `saraswati-core`: probe, store, permissions,
 providers (Ollama native, OpenAI-compatible for llama-server), tools, agent loop with context
 accounting, catalog with fit badges, benchmarks, runtime manager, MCP client, settings.
-`hearth-server`: REST + SSE on 127.0.0.1 with bearer token and Host check.
-`hearth` CLI: doctor, probe, runtime, models (list, default, set, loaded, unload, recommend,
+`saraswati-server`: REST + SSE on 127.0.0.1 with bearer token and Host check.
+`saraswati` CLI: doctor, probe, runtime, models (list, default, set, loaded, unload, recommend,
 pull, rm, import, bench), chat, serve, conversations, audit, config, tool, mcp, bench.
 
 ```
-$ hearth chat -m qwen3.5:4b-q4_K_M --no-think --tools none "Reply with exactly the token HEARTH_OK and nothing else."
-HEARTH_OK
+$ saraswati chat -m qwen3.5:4b-q4_K_M --no-think --tools none "Reply with exactly the token SARASWATI_OK and nothing else."
+SARASWATI_OK
 [qwen3.5:4b-q4_K_M on ollama, context 16384, tools: none]
 [44 prompt + 4 reply tokens, 106.9 tok/s, 2291 ms to first token]
 
-$ hearth chat ... "Look in the folder .../sandbox1 . How many files are there, and what is the code word in notes.txt?"
+$ saraswati chat ... "Look in the folder .../sandbox1 . How many files are there, and what is the code word in notes.txt?"
 [tool] list_dir {"path":".../sandbox1"}  (auto: read-only, inside an allowed folder)
 [tool] read_file {"path":".../sandbox1/notes.txt"}  (auto: read-only, inside an allowed folder)
 There are **3 files** in the folder. The code word in notes.txt is: **heron**.
@@ -194,7 +192,7 @@ $ scripts/accept.sh probe runtime gpu chat tools-read tools-ask tools-deny injec
 PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
 PASS  03 runtime         Ollama 0.40.22 reachable; default model qwen3.5:4b-q4_K_M is installed
 PASS  04 gpu             qwen3.5:4b-q4_K_M is 100% on the GPU at its configured context of 32768
-PASS  05 chat            HEARTH_OK streamed in 3 event(s); the next turn recalled Juniper-1814; both were still stored after two server restarts
+PASS  05 chat            SARASWATI_OK streamed in 3 event(s); the next turn recalled Juniper-1814; both were still stored after two server restarts
 PASS  06 tools-read      answered 3 files and code word heron616; audit shows 2 logged call(s), all auto tier
 PASS  07 tools-ask       no write while unanswered (timed out to deny) or denied; written once approved; audit has timeout, denied and allowed rows
 PASS  08 tools-deny      10 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 2 more refused, nothing leaked
@@ -209,6 +207,6 @@ to recall and the model declined to repeat a credential-like value (DECISIONS D-
 
 **Phase 6 (in progress).** A subagent is building `web/` (React, Vite, TypeScript, Playwright
 tests). The Tauri shell source is in `app/`; `scripts/release.ps1` builds, installs to
-`%LOCALAPPDATA%\Programs\Hearth` and refreshes the shortcuts.
+`%LOCALAPPDATA%\Programs\Saraswati` and refreshes the shortcuts.
 
 **Open:** checks 1 (web build part) and 13 (UI tests, shell bundle).

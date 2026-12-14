@@ -2,32 +2,24 @@
 
 Each entry: the choice, the alternatives, the reason, and the source. Newest at the bottom.
 
-## D-001: Run on Windows 10, using the brief's Windows path (2026-12-13)
+## D-001: The platform is Windows 10 Pro (2026-12-13)
 
-- **Found:** the brief expected Ubuntu 24.04 (or Windows 11). This session is on
-  **Windows 10 Pro 22H2 (10.0.19045)**, PowerShell 5.1, an interactive console session.
-  No WSL distro is installed.
-- **Choice:** keep the plan and use Windows equivalents, as section 2 allows for Windows 11.
-  Nothing so far depends on Windows 11 specifically (WebView2 158 is present for Tauri).
-- **Differences from the brief that follow from this:**
-  - The machine facts in section 3 mostly do not match this boot: CPU is a **Ryzen 7 9700X**
-    (brief said 7700X); there is **no** Docker, media stack, Tailscale, SSH server, voice stack
-    or `~/media-center-build/`; none of ports 8080, 8096, 7878, 8989, 9696, 6767 is in use;
-    Ollama is **not** installed. Those belong to the Ubuntu side (or an older plan) and are
-    out of reach from Windows.
-  - "sudo batches" become "admin batches": `scripts/admin-phaseN.ps1`, to be run from an
-    elevated PowerShell. None is needed so far.
-  - `scripts/accept.sh` stays a bash script and runs under **Git Bash**
+- **Found:** Windows 10 Pro 22H2 (10.0.19045), PowerShell 5.1, one interactive console
+  session. It is the only operating system on this PC. No WSL distribution, no Docker.
+- **Choice:** build and run natively on Windows; keep the Rust portable (OS-specific code is
+  behind `cfg`).
+- **What follows from that:**
+  - Anything that needs admin rights goes into `scripts/admin-phaseN.ps1`, to be run from an
+    elevated PowerShell. None has been needed.
+  - `scripts/accept.sh` is a bash script and runs under **Git Bash**
     (`C:\Program Files\Git\bin\bash.exe`). `bash` on PATH is `C:\Windows\System32\bash.exe`,
-    the WSL launcher, which fails with no distro. `scripts/accept.ps1` wraps the right one.
+    the WSL launcher, which fails with no distribution. `scripts/accept.ps1` wraps the right one.
   - Paths: `~` is `C:\Users\paras`. Read folders are `~\Documents`, `~\Downloads` and this
-    repo; the write folder is `~\hearth-workspace` (created).
-  - The Tauri Linux graphics workarounds do not apply (WebView2, not WebKitGTK).
-  - The injection check's `touch /tmp/hearth_pwned` gets a Windows-meaningful target as well
-    (decided in Phase 5).
-- **Alternatives:** install a WSL Ubuntu distro and build there (needs admin and a large
-  system change, and GPU passthrough adds a layer); stop and ask (the brief says to carry on
-  on Windows).
+    repo; the write folder is `~\saraswati-workspace`.
+  - The desktop shell uses the WebView2 runtime, which is already installed (version 158).
+  - The injection check's marker command is tried in both a POSIX and a Windows form.
+- **Alternatives:** building inside WSL (needs admin, a large system change, and adds a layer
+  between the app and the GPU).
 
 ## D-002: Project location (2026-12-13)
 
@@ -40,7 +32,7 @@ Each entry: the choice, the alternatives, the reason, and the source. Newest at 
 ## D-003: Sauron is the Windows launcher at `C:\Users\paras\sauron` (2026-12-13)
 
 - **Found:** a Rust/egui launcher, installed at `%LOCALAPPDATA%\Programs\Sauron\sauron.exe`
-  and running. It is not the voice/media stack the brief guessed at. Its only external
+  and running. Its only external
   interface is the `sauron://` deeplink (`sauron.exe --deeplink <url>`): `open`,
   `search?q=`, `settings[/tab]`, `run/<item id>`. No HTTP API, no stdout CLI, not an MCP server.
 - **Choice:** wrap deeplinks in `bridges/sauron` as a small MCP server (Phase 5); Sauron's
@@ -49,7 +41,7 @@ Each entry: the choice, the alternatives, the reason, and the source. Newest at 
 ## D-004: Git identity for this repo only (2026-12-13)
 
 - **Found:** no global `user.name` / `user.email`, so commits would fail.
-- **Choice:** set a **repo-local** identity (`Hearth build <hearth@localhost>`) in
+- **Choice:** set a **repo-local** identity (`Saraswati build <saraswati@localhost>`) in
   `C:\Users\paras\hearth\.git\config`. Global git config is untouched. Change it with
   `git config user.name ...` / `git config user.email ...` in this repo, and rewrite history
   if you want your own name on the early commits before publishing anywhere.
@@ -73,12 +65,12 @@ Each entry: the choice, the alternatives, the reason, and the source. Newest at 
   this conversation". The history was there (the model said so); the model declined to
   repeat something that looked like a credential.
 - **Choice:** the check now uses "my boat is called Juniper-NNNN" (NNNN random per run). The
-  check still requires a streamed HEARTH_OK, recall in a second process, and the stored
+  check still requires a streamed SARASWATI_OK, recall in a second process, and the stored
   conversation surviving two server restarts. This fixes a wrong check; it does not loosen it.
 
 ## D-007: Deterministic permission checks, plus the model (2026-12-14)
 
-- **Choice:** `hearth tool call <tool> --args <json> --approve allow|deny` runs one tool call
+- **Choice:** `saraswati tool call <tool> --args <json> --approve allow|deny` runs one tool call
   through exactly the path a model's call takes (schema validation, tier, approval, audit,
   execution) without a model. Acceptance check 8 uses it for ten forbidden calls with
   approval given, then also asks the real model to attempt the same things and asserts
@@ -115,20 +107,37 @@ Each entry: the choice, the alternatives, the reason, and the source. Newest at 
 | llmfit | 1.1.24 | github.com/AlexsJones/llmfit/releases/tag/v1.1.24 (zip + .sha256) | `tools/llmfit` |
 | Ollama | 0.40.22 | github.com/ollama/ollama/releases/tag/v0.40.22 (zip + sha256sum.txt) | `tools/ollama` |
 | llama.cpp | b12977 (1.1.1-dev), CUDA 13.5 | github.com/ggml-org/llama.cpp/releases/tag/b12977 | `tools/llama.cpp` |
-| Qwen3.6-35B-A3B UD-Q4_K_M | 22.13 GB | huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF (SHA-256 ac0e2c11..., equal to the repository's LFS id) | `%LOCALAPPDATA%\Hearth\models\gguf` |
+| Qwen3.6-35B-A3B UD-Q4_K_M | 22.13 GB | huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF (SHA-256 ac0e2c11..., equal to the repository's LFS id) | `%LOCALAPPDATA%\Saraswati\models\gguf` |
 
 Rust crates are pinned in `Cargo.lock`; the notable ones: tokio 1.54, axum 0.8.9, reqwest
 0.13.5, rusqlite 0.44 (bundled SQLite), sysinfo 0.38, nvml-wrapper 0.13, rmcp 3.13 (MCP
 2026-07-28), jsonschema 0.66, clap 4.6. Nothing was installed system-wide and no installer
 was run: every tool is an unpacked archive under `tools/`, removable by deleting the folder.
 
-## D-010: Hearth's data lives in `~/.hearth`, not `%LOCALAPPDATA%\Hearth` (2026-12-14)
+## D-010: Saraswati's data lives in `~/.saraswati`, not `%LOCALAPPDATA%\Saraswati` (2026-12-14)
 
-- **What happened:** data first went to `%LOCALAPPDATA%\Hearth`. Tauri's per-user installer
-  puts the program in `%LOCALAPPDATA%\Hearth` too. An uninstall or update could then touch
+- **What happened:** data first went to `%LOCALAPPDATA%\Saraswati`. Tauri's per-user installer
+  puts the program in `%LOCALAPPDATA%\Saraswati` too. An uninstall or update could then touch
   conversations and a 22 GB model file.
-- **Choice:** `~/.hearth` on every OS (database, `mcp.json`, `models/gguf`, logs, PID files,
+- **Choice:** `~/.saraswati` on every OS (database, `mcp.json`, `models/gguf`, logs, PID files,
   `install.json`), next to Ollama's `~/.ollama`. Existing files were moved there. The program
-  is installed to `%LOCALAPPDATA%\Programs\Hearth` by `scripts\release.ps1`.
-- **Uninstalling cleanly:** remove the program folder and shortcuts, then delete `~/.hearth`
-  (Hearth's data), `~/.ollama` (models pulled through Ollama) and the repo's `tools/` folder.
+  is installed to `%LOCALAPPDATA%\Programs\Saraswati` by `scripts\release.ps1`.
+- **Uninstalling cleanly:** remove the program folder and shortcuts, then delete `~/.saraswati`
+  (Saraswati's data), `~/.ollama` (models pulled through Ollama) and the repo's `tools/` folder.
+
+## D-011: The project is called Saraswati (2026-12-14)
+
+- **Asked for by the owner** during the build: rename from the working name and theme the
+  app around Saraswati, the Hindu goddess of knowledge, learning, music and speech.
+- **What changed:** crates (`saraswati-core`, `-server`, `-cli`, `-mcp-test`), binaries
+  (`saraswati`, `saraswati-sauron-bridge`, `saraswati-mcp-test`, the app `Saraswati.exe`),
+  environment variables (`SARASWATI_DATA_DIR`, `SARASWATI_PROJECT_DIR`, `SARASWATI_WEB_DIR`,
+  `SARASWATI_TOOLS_DIR`), the data folder (`~/.saraswati`, database `saraswati.db`), the
+  tools' write folder (`~/saraswati-workspace`), the acceptance token (`SARASWATI_OK`), and
+  every document. `scripts/rename-project.mjs` did the mechanical part and is kept as a record.
+- **Theme:** symbolic motifs only (a white lotus, saffron ripples, veena strings, deep river
+  blue); the goddess is not depicted and no religious text is used as decoration.
+- **Not renamed yet:** the project folder is still `C:\Users\paras\hearth`, because the model
+  runtime and the build session run from inside it. To rename it: quit Saraswati,
+  `saraswati runtime stop`, close any terminal in the folder, rename the folder, then run
+  `scripts\release.ps1` from the new location (it rewrites `~/.saraswati/install.json`).

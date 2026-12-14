@@ -100,7 +100,7 @@ and are not counted against the model budget.
   tool-calling bugs in Ollama's tracker (Qwen3.5: ollama#14493; Gemma 4: ollama#18468, where
   the renderer drops tool parameters named `description`, `type`, `properties`, `required`
   or `nullable`). There is no current independent tool-calling ranking. So the default is
-  chosen by Hearth's own ten-case tool test on this machine, not by a badge.
+  chosen by Saraswati's own ten-case tool test on this machine, not by a badge.
 - **Bonsai 2 27B instead of a 3-bit Qwen3.8-27B.** The brief's lead was Qwen3.8-27B at
   3-bit. That exists only as community GGUFs (the smallest, UD-IQ3_XXS, is 10.93 GB), fits
   at about 16k context with no room for vision, and has no published quality numbers.

@@ -1,4 +1,4 @@
-# Hearth plan
+# Saraswati plan
 
 The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evidence is in
 `PROGRESS.md`. The definition of done is `scripts/accept.sh` (section 8).
@@ -12,9 +12,9 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 ## Phase 1: profile the machine
 - [x] Measure CPU, RAM, GPUs, GPU processes, disks, OS, session
 - [x] Cross-check with `llmfit`
-- [x] `hearth probe [--json]` in `hearth-core`
+- [x] `saraswati probe [--json]` in `saraswati-core`
 - [x] `docs/HARDWARE_REPORT.md` with a plain-English verdict
-- [x] Done when: `hearth probe --json` agrees with the system tools
+- [x] Done when: `saraswati probe --json` agrees with the system tools
 
 ## Phase 2: survey the landscape and choose models
 - [x] `docs/LANDSCAPE.md`: runtimes, quantization, runtime levers, model families
@@ -30,13 +30,13 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [ ] Done when: `BENCHMARKS.md` has measured numbers for every model and a default per role
 
 ## Phase 4: core, server and CLI
-- [x] `hearth doctor | probe | models (list|recommend|pull|rm|import|bench) | chat | serve`
+- [x] `saraswati doctor | probe | models (list|recommend|pull|rm|import|bench) | chat | serve`
 - [x] Streaming chat with cancellation; thinking kept separate and switchable
 - [x] SQLite store: conversations, messages, tool calls, settings, benchmarks, jobs
 - [x] Context accounting with visible trimming
 - [x] `models import` for local GGUFs
-- [x] `hearth-server`: REST + SSE on 127.0.0.1, token auth, serves the built UI
-- [x] Done when: unit + integration tests pass and `hearth chat` streams from the GPU
+- [x] `saraswati-server`: REST + SSE on 127.0.0.1, token auth, serves the built UI
+- [x] Done when: unit + integration tests pass and `saraswati chat` streams from the GPU
 
 ## Phase 5: tools, permissions, MCP, Sauron
 - [x] Permission tiers (Auto / Ask / Never) with canonicalized paths and command parsing
