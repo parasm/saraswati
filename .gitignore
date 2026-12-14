@@ -22,3 +22,4 @@ Thumbs.db
 /lab/**/.venv/
 /lab/**/__pycache__/
 /lab/heretic/presets/
+/lab/**/unsloth_compiled_cache/
