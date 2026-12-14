@@ -354,8 +354,9 @@ Checked on 2026-12-14; every source is in `docs/research/lab.md` (sections A to 
   recommended route (Gemma 4 E4B, for example). On this card 16-bit is not a constraint for
   the small bases: the 0.8B smoke run peaked at 2.0 GB.
 - **Bases offered:** `unsloth/Qwen3.5-0.8B` (1.75 GB), `-2B` (4.55 GB), `-4B` (9.32 GB), all
-  Apache-2.0. Only the 0.8B was downloaded by the build (the others would pass the 60 GB
-  budget); choosing a larger one in the Lab downloads it then, with its size shown first.
+  Apache-2.0. Only the 0.8B was downloaded by the build (model downloads stand at 51.4 GB of
+  the 60 GB budget: the 2B would fit, the 4B would pass it); choosing a larger one in the Lab
+  downloads it then, with its size shown first.
 - **GGUF export is ours, not Unsloth's.** Unsloth's `save_pretrained_gguf` on Windows fetches
   a prebuilt llama.cpp into the home folder and may install Git, CMake and Visual Studio build
   tools through winget. That breaks "leave the rest of the machine alone", so the pipeline
@@ -451,3 +452,31 @@ Checked on 2026-12-14; every source is in `docs/research/lab.md` (sections A to 
   eight further answers, and the fine-tuned model, which goes through the same convert,
   quantize and import steps, has never shown it. I take it as the damaged model's output, not
   a fault in export; it is listed in the final report as an observation, not asserted on.
+
+## D-025: What was done with the Lab review (2026-12-14)
+
+`docs/REVIEW_v2.md`: an independent reviewer (read-only, had not seen the code being written)
+found no critical or high problem and 15 medium or low ones. By number:
+
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | A chat turn already under way could reload a model beside a job | Fixed: the Lab check runs before every model request (agent loop, benchmarks), not only at the start |
+| 2 | Stopping a process tree could, on a reused process id, stop a stranger | Fixed in part: a "child" older than its parent is ignored, and a process without a recorded start time is never treated as ours. Not done: Windows Job Objects, which would make it airtight (needs more `unsafe` Win32 calls) |
+| 3 | Check 15 was loosened after it failed | Fixed: rewritten to compare against the unmodified model (D-024) |
+| 4 | Status written as a whole row by three processes | Fixed: guarded single statements (`store.rs`), with a test |
+| 5 | A step outlives a supervisor stopped from outside and keeps the GPU | Fixed: the step's process is recorded and stopped when the job is found interrupted, with a test |
+| 6 | Any `base` was accepted | Fixed: only the three listed bases |
+| 7 | Licence and Heretic's numbers were stored but not shown with the model | Fixed: returned with each model and shown on its card |
+| 8 | A model name with a colon could write outside the models folder | Fixed: Lab names have no colon |
+| 9 | No evaluation for a fine-tune on your own data; adapter lost with the job | Fixed: up to five examples are held back and asked before and after; the adapter is kept beside the model |
+| 10 | Two jobs could start at the same moment | Fixed: one statement creates a job only if none is unfinished |
+| 11 | The guard blocked chat during set-up jobs and failed open | Fixed: set-up jobs do not block chat; remote providers are not blocked; an error in the check refuses |
+| 12 | Free memory could be read before Ollama had let go | Fixed: unloading waits until the runtime reports nothing loaded |
+| 13 | A missing memory cap was only a log line | Fixed: inside a job it stops the run |
+| 14 | Log reading: last line without a line break; cut inside a character | Fixed, with tests |
+| 15 | Small things (a named example file that did not exist, unbounded numbers, a grep that saw only the log's tail, a sentence in D-023) | Fixed |
+
+Found afterwards by running a real job through the Lab screen (stand-in data had hidden
+them): structured log lines arrive glued to a redrawn progress bar (now split on carriage
+returns, and written on their own line); a model tuned with thinking off answered inside its
+"thought" when chat asked with thinking on (Lab models are now registered with thinking off).

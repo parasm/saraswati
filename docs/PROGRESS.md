@@ -1,10 +1,9 @@
 # Progress
 
-> **Resume here:** v1 is tagged. The Lab (v2) works from the CLI and checks 14 to 16 pass. Open: the Lab
-> screen is being checked against a real job by the UI subagent; an independent review of the Lab
-> (`docs/REVIEW_v2.md`) is being written. Then: fix review findings -> `scripts\release.cmd` ->
-> `scripts\accept.cmd all` (must exit 0) -> tag `v2` -> `docs/FINAL_REPORT.md`. Needs the owner: double-click
-> `scripts\admin-lan.cmd` (phone access); RAM profile (EXPO) is off in the BIOS.
+> **Resume here:** the build is finished. `v1` and `v2` are tagged; `scripts/accept.sh all` passes 19 of 19
+> (2026-12-14). Read `docs/FINAL_REPORT.md` first: it lists what is not verified and what needs the owner
+> (phone firewall rule via `scripts\admin-lan.cmd`, EXPO in the BIOS, looking at the app on the real screen).
+> Next real work, if asked: a Lab run on a larger base, and the open items in section 6 of that report.
 
 Append-only below. Newest entries at the bottom.
 
@@ -371,3 +370,17 @@ Worth knowing: the smoke-modified 0.8B model answers badly (it called Mercury, a
 earlier run the Sun, the largest planet, and leaked a `</think>` tag). Four trials on the
 smallest model prove the pipeline, not the quality; check 15 judges the preset's measured
 effect and that the result loads and replies, and says so in a comment.
+
+## 2026-12-14, Lab reviewed, finished and tagged
+
+- Independent review of the Lab (`REVIEW_v2.md`): nothing critical or high; 15 findings, all
+  handled (D-025). Check 15 rewritten to compare against the unmodified model (D-024).
+- A real fine-tune was driven through the Lab screen by a browser test (`npm run
+  test:lab-real`, opt-in); it exposed log lines glued to a progress bar and a tuned model
+  answering inside its "thought", both fixed on the server side as well.
+- A real fine-tune on a dataset file (60 examples, quick): 5 examples held back and answered
+  after training, adapter kept beside the model, model registered with thinking off.
+- Final run: `scripts/accept.sh all` -> 19 passed, 0 failed, 0 skipped, exit 0. The full
+  output is in `FINAL_REPORT.md`. Unit tests: 150 (core 118, bridge 25, mcp-test 4, cli 2, server 1).
+- Not done: a run on the 2B or 4B base (a download I attempted for the 2B was not permitted
+  in this session; it is the owner's choice).

@@ -65,13 +65,13 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Job runner, exclusive-GPU step, GPU memory cap
 - [x] Fine-tune pipeline (LoRA with Unsloth; 16-bit by Unsloth's advice, DECISIONS D-021) and smoke test
 - [x] Heretic pipeline and smoke test
-- [ ] Lab UI
-- [ ] Done when: `scripts/accept.sh all` exits 0, or remaining checks are reported with a plan
+- [x] Lab UI
+- [x] Done when: `scripts/accept.sh all` exits 0 (19 of 19 on 2026-12-14)
 
 ## Phase 8: wrap up
-- [ ] `README.md`
-- [ ] `docs/ARCHITECTURE.md`
-- [ ] `docs/FINAL_REPORT.md`
+- [x] `README.md`
+- [x] `docs/ARCHITECTURE.md`
+- [x] `docs/FINAL_REPORT.md`
 
 ## Added by the owner during the build
 - [x] Rename to Saraswati, themed around the goddess (DECISIONS D-011)
