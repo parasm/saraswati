@@ -78,7 +78,12 @@ def apply_gpu_cap() -> float | None:
     torch = require_cuda()
     raw = os.environ.get("SARASWATI_GPU_FRACTION")
     if not raw:
-        say("no GPU memory limit was given (SARASWATI_GPU_FRACTION is not set)")
+        if os.environ.get("SARASWATI_JOB_ID"):
+            # Inside a job the limit is always given (the GPU step works it out). Running
+            # without it could take the desktop down with the job, so stop instead.
+            say("this job was given no GPU memory limit (SARASWATI_GPU_FRACTION is not set); stopping")
+            raise SystemExit(4)
+        say("no GPU memory limit was given (run by hand, outside a job)")
         return None
     fraction = max(0.05, min(0.97, float(raw)))
     torch.cuda.set_per_process_memory_fraction(fraction, 0)

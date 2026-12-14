@@ -158,7 +158,7 @@ export function ModelMenu(props: {
           </button>
         ))}
       </div>
-      {current?.capabilities?.includes('thinking') && (
+      {(current?.capabilities?.includes('thinking') || current?.thinking_optional) && (
         <>
           <div className="menu-sep" />
           <div className="menu-label">Thinking for this conversation</div>

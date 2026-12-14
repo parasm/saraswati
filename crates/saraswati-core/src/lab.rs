@@ -398,6 +398,30 @@ fn quantize_binary() -> Result<PathBuf, String> {
 
 const QUANTS: &[&str] = &["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"];
 
+/// Only the listed bases are accepted. Their size, memory need and licence are known, which is
+/// what the disk rule, the free-memory check and the licence record rely on; an arbitrary
+/// repository could be ten times larger than assumed. Adding a base means adding it to `bases()`.
+fn check_base(repo: &str) -> Result<LabBase, String> {
+    base_info(repo).ok_or_else(|| {
+        format!(
+            "`{repo}` is not one of the Lab's bases. Choose one of: {}.",
+            bases().iter().map(|b| b.repo).collect::<Vec<_>>().join(", ")
+        )
+    })
+}
+
+fn check_range<T: PartialOrd + std::fmt::Display>(
+    what: &str,
+    value: T,
+    low: T,
+    high: T,
+) -> Result<(), String> {
+    if value < low || value > high {
+        return Err(format!("{what} must be between {low} and {high} (it is {value})"));
+    }
+    Ok(())
+}
+
 /// A job needs room for the base model, a merged copy of it and two GGUF files: about four
 /// times the download. Refused if that would leave less than 15% of the disk free.
 fn check_disk(base: Option<&LabBase>) -> Result<(), String> {
@@ -407,9 +431,17 @@ fn check_disk(base: Option<&LabBase>) -> Result<(), String> {
     crate::hf::disk_room(&crate::paths::stable_dir(), needed).map(|_| ())
 }
 
+/// A Lab model's name is also part of a file name (`<name>-Q8_0.gguf`), so it is stricter than
+/// other model names: no colon (on Windows `D:x` is a path on drive D, and `a:b` a hidden
+/// stream), and it starts with a letter or digit.
 fn check_name(app: &Saraswati, name: &str) -> Result<(), String> {
-    if !crate::app::valid_model_name(name) {
-        return Err("a model name may contain letters, digits, dashes, underscores, dots and colons".into());
+    let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    let starts_well = name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
+    if !plain || !starts_well || name.len() > 60 || name.ends_with('.') {
+        return Err(
+            "a Lab model's name may contain letters, digits, dashes, underscores and dots, starts with a letter or digit, and is at most 60 characters"
+                .into(),
+        );
     }
     match app.store.get_model(name) {
         Ok(Some(existing)) if !existing.origin.as_deref().unwrap_or("").starts_with("lab:") => Err(format!(
@@ -631,13 +663,18 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
     if !QUANTS.contains(&config.quant.as_str()) {
         return Err(format!("unknown quantization `{}`: use one of {}", config.quant, QUANTS.join(", ")));
     }
-    if config.base.split('/').count() != 2 || config.base.contains(['\\', ' ', '"']) {
-        return Err("the base must be a Hugging Face repository id such as unsloth/Qwen3.5-0.8B".into());
+    let known = Some(check_base(&config.base)?);
+    check_range("the context", config.ctx, 1024, 131_072)?;
+    check_range("the number of steps", config.max_steps, 0, 20_000)?;
+    check_range("the sequence length", config.max_seq_length, 128, 8192)?;
+    check_range("the LoRA rank", config.lora_rank, 1, 256)?;
+    check_range("the batch size", config.batch_size, 1, 64)?;
+    check_range("gradient accumulation", config.grad_accum, 1, 64)?;
+    check_range("the learning rate", config.learning_rate, 1e-7, 1e-2)?;
+    check_range("the number of passes", config.epochs, 0.1, 50.0)?;
+    if config.eval_prompts.len() > 20 || config.eval_prompts.iter().any(|p| p.len() > 2000) {
+        return Err("at most 20 test prompts of up to 2,000 characters each".into());
     }
-    if config.batch_size == 0 || config.grad_accum == 0 || config.lora_rank == 0 {
-        return Err("batch size, gradient accumulation and LoRA rank must be at least 1".into());
-    }
-    let known = base_info(&config.base);
     let examples = if config.smoke {
         150
     } else {
@@ -666,6 +703,7 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
     let licence = known.as_ref().map(|b| b.licence).unwrap_or("see the model's page on Hugging Face");
     let stored = serde_json::to_value(&config).map_err(|e| e.to_string())?;
 
+    let mut held_out = 0usize;
     jobs::start(&app.store, "finetune", &stored, |_, job| {
         let out = job.join("out");
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -675,10 +713,21 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
             path
         } else {
             // A copy, so the run is reproducible even if the original file changes meanwhile.
+            // If no test prompts were given, a few examples are held back from training and
+            // their questions asked before and after: a quick evaluation on unseen questions.
             let path = job.join("dataset.jsonl");
-            std::fs::copy(config.dataset.as_ref().ok_or("no dataset")?, &path).map_err(|e| e.to_string())?;
+            let source = config.dataset.as_ref().ok_or("no dataset")?;
+            if config.eval_prompts.is_empty() {
+                let (kept, prompts) = lab_data::hold_out(source, 5)?;
+                std::fs::write(&path, kept).map_err(|e| e.to_string())?;
+                held_out = prompts.len();
+                config.eval_prompts = prompts;
+            } else {
+                std::fs::copy(source, &path).map_err(|e| e.to_string())?;
+            }
             path
         };
+        let adapter = models_dir().join(format!("{}-adapter", config.name));
         let script_config = json!({
             "base": config.base,
             "dataset": text(&dataset),
@@ -694,6 +743,9 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
             "enable_thinking": config.enable_thinking,
             "eval_prompts": config.eval_prompts,
             "habit": config.habit,
+            // Kept beside the finished model, not in the job's folder, so deleting the job
+            // later does not delete the adapter.
+            "adapter_dir": text(&adapter),
         });
         let config_path = job.join("config.json");
         std::fs::write(&config_path, serde_json::to_vec_pretty(&script_config).map_err(|e| e.to_string())?)
@@ -729,7 +781,8 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
             "examples": examples,
             "steps": config.max_steps,
             "quant": config.quant,
-            "adapter": text(&out.join("adapter")),
+            "adapter": text(&adapter),
+            "held_out_examples": held_out,
         });
         plan.extend(export_steps(
             &python,
@@ -850,9 +903,8 @@ pub async fn start_heretic(app: &Saraswati, mut config: HereticConfig) -> Result
     if !matches!(config.quantization.as_str(), "none" | "bnb_4bit") {
         return Err("quantization must be none or bnb_4bit".into());
     }
-    if config.base.split('/').count() != 2 || config.base.contains(['\\', ' ', '"']) {
-        return Err("the base must be a Hugging Face repository id such as unsloth/Qwen3.5-0.8B".into());
-    }
+    let known = Some(check_base(&config.base)?);
+    check_range("the context", config.ctx, 1024, 131_072)?;
     if config.trials < 2 || config.trials > 1000 {
         return Err("the number of trials must be between 2 and 1000".into());
     }
@@ -867,7 +919,6 @@ pub async fn start_heretic(app: &Saraswati, mut config: HereticConfig) -> Result
         }
         None => None,
     };
-    let known = base_info(&config.base);
     check_disk(known.as_ref())?;
     let min_free = known.as_ref().map(|b| b.heretic_vram_mib).unwrap_or(6000);
     let licence = known.as_ref().map(|b| b.licence).unwrap_or("see the model's page on Hugging Face");

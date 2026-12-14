@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
 // the built UI it serves. One worker: there is one GPU, and one model runs at a time.
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
-export default defineConfig({
+export default defineConfig<{ realLab: boolean }>({
   testDir: './tests',
   outputDir: './test-results',
   workers: 1,
@@ -28,6 +28,9 @@ export default defineConfig({
     // A phone in the hand: 390x844, touch, and the browser's mobile viewport rules.
     { name: 'phone', testMatch: 'phone.spec.ts', use: PHONE },
     { name: 'screenshots', testMatch: 'screenshots.spec.ts' },
+    // Real fine-tune jobs on the GPU (minutes). Opt-in: listed only when LAB_REAL=1, which
+    // `npm run test:lab-real` sets.
+    ...(process.env.LAB_REAL === '1' ? [{ name: 'lab-real', testMatch: 'lab-real.spec.ts', retries: 0, use: { realLab: true } }] : []),
     { name: 'phone-screenshots', testMatch: 'phone-screenshots.spec.ts', use: PHONE },
   ],
 });

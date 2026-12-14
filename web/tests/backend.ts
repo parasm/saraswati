@@ -17,7 +17,7 @@ export const REPO = path.resolve(here, '..', '..');
  * program, which would block the next build. `scripts/accept.sh` copies the fresh build to
  * target/ui-test/current and points SARASWATI_UI_BINARY at it.
  */
-const BINARY = process.env.SARASWATI_UI_BINARY || path.join(REPO, 'target', 'ui-test', 'v5', 'saraswati.exe');
+const BINARY = process.env.SARASWATI_UI_BINARY || path.join(REPO, 'target', 'ui-test', 'v6', 'saraswati.exe');
 /** Prefix of the environment variables: <PREFIX>_DATA_DIR, <PREFIX>_PROJECT_DIR, <PREFIX>_WEB_DIR. */
 const ENV_PREFIX = 'SARASWATI';
 /** The line `serve` prints once it is listening. */

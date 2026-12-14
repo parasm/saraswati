@@ -410,7 +410,10 @@ Checked on 2026-12-14; every source is in `docs/research/lab.md` (sections A to 
   must be recoverable after a restart.
 - **Choice:** `saraswati lab supervise <job>` is a detached process that runs the job's steps
   in order (`jobs.rs`), appends everything to `~/.saraswati/lab/jobs/<id>/job.log`, and writes
-  progress to SQLite. The app, server and CLI only read. A job whose supervisor is gone is
+  progress to SQLite. The app, server and CLI read that, and write only three things: the
+  new job's row, "running" once its supervisor has started, and "cancelled" or "interrupted".
+  Every status change is a single guarded statement (`... WHERE status IN ('queued',
+  'running')`), so a cancel, a finish and a progress update cannot overwrite each other. A job whose supervisor is gone is
   shown as `interrupted`. Cancel stops the supervisor and everything it started, identified
   by process id plus start time.
 - **Exclusive GPU:** the first step unloads Saraswati's own chat models (never another

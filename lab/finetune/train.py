@@ -244,7 +244,8 @@ def main() -> None:
 
     emit("stage", name="save", about="saving the adapter and the merged model")
     out = Path(config["output_dir"])
-    adapter_dir = out / "adapter"
+    adapter_dir = Path(config.get("adapter_dir") or (out / "adapter"))
+    adapter_dir.parent.mkdir(parents=True, exist_ok=True)
     merged_dir = out / "merged"
     model.save_pretrained(str(adapter_dir))
     tokenizer.save_pretrained(str(adapter_dir))

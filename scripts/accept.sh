@@ -579,8 +579,9 @@ lab_job() {
   echo "job $id"
   saraswati lab wait "$id" --timeout-minutes "$minutes" >"$out" 2>"$out.err"
   local rc=$?
-  # The whole log goes into the check's log: it is the evidence.
-  saraswati lab logs "$id" | grep -v '^step ' | tail -150
+  # The whole log goes into the check's log (without the per-step loss lines): it is the
+  # evidence, and later greps (for example "nothing was uploaded") must see all of it.
+  saraswati lab logs "$id" | grep -v '^step '
   if [ $rc -ne 0 ]; then
     MSG="the job did not succeed: $(jq_js '(d.result || {}).error || d.status' <"$out" 2>/dev/null || tail -1 "$out.err")"
     saraswati lab cancel "$id" >/dev/null 2>&1

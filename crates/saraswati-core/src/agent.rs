@@ -492,6 +492,15 @@ pub async fn run_turn(
             keep_alive: None,
         };
 
+        // A Lab job may have started since this turn began (while an approval card was open,
+        // say). Asking the runtime now would load the model again beside the job.
+        if let Err(e) = app.refuse_while_lab_busy(provider.name()) {
+            let message = e.to_string();
+            emit.send(AgentEvent::Error { message: message.clone() }).await;
+            summary.error = Some(message);
+            break;
+        }
+
         // Stream the reply, forwarding deltas as they arrive.
         let (tx, mut rx) = mpsc::channel::<ChatEvent>(256);
         let chat = provider.chat(request, tx, cancel.clone());

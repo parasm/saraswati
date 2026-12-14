@@ -114,7 +114,8 @@ test.describe('Saraswati Lab', () => {
     // Each base shows its size, what it needs, its licence and whether it fits this card.
     const bases = form.getByTestId('lab-base');
     await expect(bases).toHaveCount(3);
-    await expect(bases.first()).toContainText('GB download');
+    // Either its download size, or that it is already on this PC (the server says which).
+    await expect(bases.first()).toContainText(/GB download|already downloaded/);
     await expect(bases.first()).toContainText('of GPU memory');
     await expect(bases.first()).toContainText('Apache-2.0');
     await expect(bases.getByTestId('fit-badge')).toHaveCount(3);
@@ -225,12 +226,17 @@ test.describe('Saraswati Lab', () => {
     // The log follows its end until it is paused.
     const log = page.getByTestId('lab-log');
     await expect(log).toContainText('Loading the base model unsloth/Qwen3.5-0.8B');
-    await expect(log).toContainText('step   36/60');
+    await expect(log).toContainText('36/60 [');
+    await expect(log).toContainText('Answering the test prompts with the tuned model');
     // Colour codes and the redrawn states of a progress bar are not shown.
     const shown = (await log.textContent()) ?? '';
     expect(shown).toContain('Downloaded the weights');
     expect(shown).not.toContain('\u001b');
     expect(shown).not.toContain('10%|');
+    // The loss lines glued to the progress bar became chart points, not log text, and the bar
+    // shows its latest state only.
+    expect(shown).not.toContain('@@saraswati');
+    expect(shown.match(/\/60 \[/g)).toHaveLength(1);
     await expect(log).toHaveAttribute('data-following', 'true');
     expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
     await page.getByTestId('lab-log-follow').click();
@@ -418,6 +424,26 @@ test.describe('Saraswati Lab', () => {
     await expect.poll(() => mock.started).toEqual([{ path: '/lab/finetune', body: interrupted.config }]);
     await expect(page).toHaveURL(/#\/lab\/started-1$/);
     await expect(page.getByTestId('lab-job')).toHaveAttribute('data-status', 'running');
+    // A finished job can be deleted from its own view or from the list; the model it made stays.
+    await page.getByTestId('lab-back').click();
+    await expect(rows).toHaveCount(4);
+    // The one that is running cannot be deleted.
+    await expect(rows.nth(0)).toHaveAttribute('data-status', 'running');
+    await expect(page.getByTestId('lab-history-delete')).toHaveCount(3);
+    await page.locator('.lab-history-item').filter({ hasText: 'Set up Heretic' }).getByTestId('lab-history-delete').click();
+    const fromList = page.getByRole('dialog', { name: 'Delete this job?' });
+    await expect(fromList).toContainText('with its log and leftover files');
+    await fromList.getByTestId('confirm').click();
+    await expect.poll(() => mock.deleted).toEqual(['job-failed']);
+    await expect(rows).toHaveCount(3);
+    await rows.filter({ hasText: 'finished' }).click();
+    await page.getByTestId('lab-delete').click();
+    const fromView = page.getByRole('dialog', { name: 'Delete this job?' });
+    await expect(fromView).toContainText('The model it made, lab-signoff-smoke, stays in your models');
+    await fromView.getByTestId('confirm').click();
+    await expect.poll(() => mock.deleted).toEqual(['job-failed', 'job-finetuned']);
+    await expect(page).toHaveURL(/#\/lab$/);
+    await expect(rows).toHaveCount(2);
     // A job's address opens it directly, and one that does not exist says so.
     await page.goto(`${backend.origin}/#/lab/no-such-job`);
     await expect(page.getByTestId('lab-job-missing')).toBeVisible();

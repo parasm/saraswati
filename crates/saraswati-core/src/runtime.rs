@@ -385,8 +385,12 @@ pub fn kill_tree(pid: u32) -> bool {
     let mut index = 0;
     while index < family.len() {
         let parent = Pid::from_u32(family[index]);
+        // Windows keeps a dead parent's id in its children and reuses ids, so "its parent id is
+        // ours" is not enough: a real child cannot be older than its parent.
+        let parent_started = system.process(parent).map(|p| p.start_time());
         for (child, process) in system.processes() {
-            if process.parent() == Some(parent) && !family.contains(&child.as_u32()) {
+            let younger = parent_started.is_none_or(|started| process.start_time() >= started);
+            if process.parent() == Some(parent) && younger && !family.contains(&child.as_u32()) {
                 family.push(child.as_u32());
             }
         }
@@ -411,7 +415,9 @@ pub fn process_start_time(pid: u32) -> Option<u64> {
 pub fn same_process_alive(pid: u32, recorded_start: Option<u64>) -> bool {
     match (process_start_time(pid), recorded_start) {
         (Some(actual), Some(recorded)) => recorded.abs_diff(actual) <= 2,
-        (Some(_), None) => true,
+        // Without a recorded start time there is no telling this process from a stranger that
+        // was given the same id later, so it is not treated as ours.
+        (Some(_), None) => false,
         (None, _) => false,
     }
 }

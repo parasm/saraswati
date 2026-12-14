@@ -26,6 +26,7 @@ export interface LabMock {
   /** Bodies of the start requests the page made, by route. */
   started: { path: string; body: unknown }[];
   cancelled: string[];
+  deleted: string[];
   compared: unknown[];
   jobs: MockJob[];
 }
@@ -59,7 +60,7 @@ export async function mockLab(
   page: Page,
   options: { jobs?: MockJob[]; status?: (real: Record<string, unknown>) => void; startAs?: MockJob } = {},
 ): Promise<LabMock> {
-  const mock: LabMock = { started: [], cancelled: [], compared: [], jobs: options.jobs ?? [] };
+  const mock: LabMock = { started: [], cancelled: [], deleted: [], compared: [], jobs: options.jobs ?? [] };
   const delivered = new Map<string, number>();
   const find = (id: string) => mock.jobs.find((j) => j.id === id);
 
@@ -83,6 +84,14 @@ export async function mockLab(
     const [, id, action] = /\/api\/lab\/jobs\/([^/]+)(?:\/(log|cancel))?$/.exec(url.pathname) ?? [];
     const job = id ? find(id) : undefined;
     if (!job) return route.fulfill({ status: 404, json: { error: 'no such job' } });
+    if (route.request().method() === 'DELETE') {
+      if (job.status === 'running' || job.status === 'queued') {
+        return route.fulfill({ status: 400, json: { error: 'the job is still running; cancel it first' } });
+      }
+      mock.deleted.push(job.id);
+      mock.jobs = mock.jobs.filter((j) => j.id !== job.id);
+      return route.fulfill({ json: { removed: job.id } });
+    }
     if (action === 'cancel') {
       mock.cancelled.push(job.id);
       job.status = 'cancelled';
@@ -157,12 +166,21 @@ export function runningFinetune(id = 'job-running'): MockJob {
     },
     { text: 'Answering the test prompts with the base model\n', events: [{ event: 'sample', stage: 'base', index: 0, prompt: 'Name a river.', reply: 'The Nile.' }] },
   ];
+  // As a real run does it: the trainer redraws its progress bar with carriage returns and no
+  // line end, so each loss line arrives glued to the end of the bar, and the server (which only
+  // knows structured lines that stand alone) leaves it in the text. One piece even stops in the
+  // middle of a line.
+  let carried = '';
   for (let from = 1; from <= 36; from += 6) {
-    chunks.push({
-      text: Array.from({ length: 6 }, (_, i) => `step ${String(from + i).padStart(4)}/${of}  training\n`).join(''),
-      events: lossEvents(from, from + 5, of),
-    });
+    const lines = (lossEvents(from, from + 5, of) as { step: number }[]).map(
+      (event) => `\r${String(Math.round((event.step / of) * 100)).padStart(3)}%|###       | ${event.step}/${of} [00:01<00:20,  2.5it/s]@@saraswati ${JSON.stringify(event)}\n`,
+    );
+    const text = carried + lines.join('');
+    const cut = from === 13 ? text.length - 25 : text.length;
+    chunks.push({ text: text.slice(0, cut) });
+    carried = text.slice(cut);
   }
+  chunks.push({ text: `${carried}Answering the test prompts with the tuned model\n` });
   return {
     id, kind: 'finetune', status: 'running', createdAgoMs: 95_000,
     config: { base: BASE, preset: 'quick', smoke: true },

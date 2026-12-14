@@ -4,7 +4,9 @@ import path from 'node:path';
 import { startBackend, type Backend } from './backend';
 
 /** One backend per worker. A failed test restarts the worker, so its retry gets a fresh server. */
-export const test = base.extend<{ page: Page }, { backend: Backend; lanBackend: Backend }>({
+export const test = base.extend<{ page: Page; realLab: boolean }, { backend: Backend; lanBackend: Backend }>({
+  // Only tests/lab-real.spec.ts turns this on: it runs real fine-tune jobs on the GPU.
+  realLab: [false, { option: true }],
   backend: [
     async ({}, use) => {
       const backend = await startBackend();
@@ -16,7 +18,7 @@ export const test = base.extend<{ page: Page }, { backend: Backend; lanBackend: 
   // Whatever a test does, the page may only say "allow" to a file write in the sandbox or to
   // Sauron's reload. Starting a program or any other Sauron action would act on the owner's real
   // desktop, so such an answer is stopped before it reaches the server and fails the test.
-  page: async ({ page }, use) => {
+  page: async ({ page, realLab }, use) => {
     const stopped: string[] = [];
     await page.route('**/api/approvals/*', async (route) => {
       const request = route.request();
@@ -40,6 +42,8 @@ export const test = base.extend<{ page: Page }, { backend: Backend; lanBackend: 
     // only ever play jobs from tests/lab-mocks.ts. A start request that is not answered there is
     // stopped here, and so is a real comparison (it would load two models).
     await page.route(/\/api\/lab\/(setup|finetune|heretic|compare)$/, async (route) => {
+      // The opt-in real run may fine-tune and compare; setup and Heretic stay out of every test.
+      if (realLab && /\/(finetune|compare)$/.test(new URL(route.request().url()).pathname)) return route.continue();
       stopped.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
       await route.abort();
     });

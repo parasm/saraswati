@@ -6,9 +6,9 @@ import { api, describeError } from '../lib/api';
 import { navigate } from '../lib/app';
 import { ago, gb, tokens } from '../lib/format';
 import { useStore } from '../lib/store';
-import { IconAlert, IconCheck, IconChevronRight, IconRefresh } from '../ui/icons';
+import { IconAlert, IconCheck, IconChevronRight, IconRefresh, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, FitBadge, Skeleton, SkeletonRows, useLoad } from '../ui/primitives';
-import { JobView } from './JobView';
+import { DeleteJobDialog, JobView } from './JobView';
 import {
   KIND_TITLE,
   STATUS_BADGE,
@@ -663,6 +663,7 @@ function HereticForm({ status, onStarted }: { status: LabStatus; onStarted: (job
 
 function History(props: { entries: JobEntry[] | null; error: string | null; onRetry: () => void; onOpen: (id: string) => void }) {
   const { entries } = props;
+  const [deleting, setDeleting] = useState<LabJob | null>(null);
   return (
     <section className="section" aria-labelledby="lab-history-title" data-testid="lab-history">
       <div className="section-head">
@@ -689,7 +690,7 @@ function History(props: { entries: JobEntry[] | null; error: string | null; onRe
       {entries && entries.length > 0 && (
         <ul className="plain-list card lab-history">
           {entries.map(({ job, summary }) => (
-            <li key={job.id}>
+            <li key={job.id} className="lab-history-item">
               <button type="button" className="lab-history-row" onClick={() => props.onOpen(job.id)} data-testid="lab-history-row" data-status={job.status}>
                 <span className="lab-history-main">
                   <span className="row-wrap">
@@ -705,9 +706,28 @@ function History(props: { entries: JobEntry[] | null; error: string | null; onRe
                 </span>
                 <IconChevronRight small className="muted" />
               </button>
+              {!isActive(job) && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-quiet btn-icon lab-history-delete"
+                  aria-label={`Delete this ${KIND_TITLE[job.kind].toLowerCase()} job`}
+                  title="Delete this job"
+                  onClick={() => setDeleting(job)}
+                  data-testid="lab-history-delete"
+                >
+                  <IconTrash small />
+                </button>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {deleting && (
+        <DeleteJobDialog
+          job={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={props.onRetry}
+        />
       )}
     </section>
   );

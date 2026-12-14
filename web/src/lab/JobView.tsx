@@ -1,12 +1,12 @@
 // One Lab job: what it is doing now (step, loss, log) and, once it has finished, what came out.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DRAFT_ID, changeConversation } from '../chat/chatStore';
+import { DRAFT_ID, changeConversation, setThink } from '../chat/chatStore';
 import { api, ApiError, describeError } from '../lib/api';
 import { appStore, navigate, refreshModels } from '../lib/app';
 import { dateTime, gb, rate } from '../lib/format';
 import { useStore } from '../lib/store';
-import { IconChevronRight, IconRefresh, IconStop } from '../ui/icons';
+import { IconChevronRight, IconRefresh, IconStop, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, ModelLabel, SkeletonRows, toast } from '../ui/primitives';
 import { LossChart, type LossPoint } from './LossChart';
 import {
@@ -30,10 +30,14 @@ import {
 
 /** The log is kept to about this many characters in the page; the file on disk has all of it. */
 const LOG_KEEP = 300_000;
-const TRIAL_LINE = /^Running trial (\d+) of (\d+)/gm;
 
 interface Live {
+  /** Finished lines of the log, as they would stand in a terminal. */
   log: string;
+  /** A line that redraws itself in place (a progress bar): only its latest state is kept. */
+  bar: string;
+  /** The end of the last piece read, when it stopped in the middle of a line. */
+  pending: string;
   losses: LossPoint[];
   lossOf: number | null;
   samples: Extract<LogEvent, { event: 'sample' }>[];
@@ -41,37 +45,76 @@ interface Live {
   size: number;
 }
 
-const EMPTY: Live = { log: '', losses: [], lossOf: null, samples: [], trial: null, size: 0 };
+const EMPTY: Live = { log: '', bar: '', pending: '', losses: [], lossOf: null, samples: [], trial: null, size: 0 };
+
+/** How the server marks a structured line in a job's output. */
+const EVENT_MARK = '@@saraswati ';
+
+/** Terminal colour codes removed. */
+function plain(text: string): string {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
+}
 
 /**
- * Log text as a person would see it in a terminal: colour codes removed, and a progress bar that
- * redraws itself on one line (with carriage returns) reduced to its latest state.
+ * One finished line of raw output, taken apart. A real trainer writes its progress bar with
+ * carriage returns and no line end, so a structured line often arrives glued to the end of a bar:
+ * `\r 4%|...| 3/80 [...]@@saraswati {"event":"loss",...}`. The server only recognises structured
+ * lines that stand alone, so the glued ones are found here.
  */
-export function tidyLog(text: string): string {
-  return text
-    .replace(/\r\n/g, '\n')
-    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
-    .split('\n')
-    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
-    .join('\n');
+export function readLine(raw: string): { text: string; redrawn: boolean; event: LogEvent | null } {
+  let line = plain(raw);
+  let event: LogEvent | null = null;
+  const at = line.indexOf(EVENT_MARK);
+  if (at !== -1) {
+    try {
+      event = JSON.parse(line.slice(at + EVENT_MARK.length)) as LogEvent;
+      line = line.slice(0, at);
+    } catch {
+      // Not a whole structured line: leave the text as it is.
+    }
+  }
+  const redrawn = line.includes('\r');
+  return { text: line.slice(line.lastIndexOf('\r') + 1).trimEnd(), redrawn, event };
+}
+
+/** The log as shown: finished lines, then the progress bar's latest state, then a line in the making. */
+export function shownLog(live: Pick<Live, 'log' | 'bar' | 'pending'>): string {
+  const making = readLine(live.pending.split(EVENT_MARK)[0] ?? '').text;
+  return live.log + (live.bar ? `${live.bar}\n` : '') + making;
 }
 
 function absorb(live: Live, chunk: LogChunk): Live {
-  const text = tidyLog(chunk.text);
-  let { losses, lossOf, samples, trial } = live;
-  for (const event of chunk.events) {
+  let { log, bar, losses, lossOf, samples, trial } = live;
+  const take = (event: LogEvent) => {
     if (event.event === 'loss') {
-      losses = [...losses.filter((p) => p.step !== event.step), { step: event.step, loss: event.loss }];
+      losses = [...losses.filter((p) => p.step !== event.step), { step: event.step, loss: event.loss }].sort((x, y) => x.step - y.step);
       lossOf = event.of;
     } else if (event.event === 'sample') {
-      samples = [...samples, event];
+      if (!samples.some((s) => s.stage === event.stage && s.index === event.index)) samples = [...samples, event];
+    }
+  };
+  chunk.events.forEach(take);
+
+  const all = (live.pending + chunk.text).replace(/\r\n/g, '\n');
+  const cut = all.lastIndexOf('\n');
+  const pending = cut === -1 ? all : all.slice(cut + 1);
+  for (const raw of cut === -1 ? [] : all.slice(0, cut).split('\n')) {
+    const line = readLine(raw);
+    if (line.event) take(line.event);
+    const found = /^Running trial (\d+) of (\d+)/.exec(line.text);
+    if (found) trial = { at: Number(found[1]), of: Number(found[2]) };
+    if (line.redrawn) {
+      // The bar's next state replaces the one before it, as it does in a terminal.
+      if (line.text) bar = line.text;
+    } else if (line.text || !line.event) {
+      if (bar) {
+        log += `${bar}\n`;
+        bar = '';
+      }
+      log += `${line.text}\n`;
     }
   }
-  for (const match of text.matchAll(TRIAL_LINE)) {
-    trial = { at: Number(match[1]), of: Number(match[2]) };
-  }
-  const log = (live.log + text).slice(-LOG_KEEP);
-  return { log, losses, lossOf, samples, trial, size: chunk.size };
+  return { log: log.slice(-LOG_KEEP), bar, pending, losses, lossOf, samples, trial, size: chunk.size };
 }
 
 export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => void; onOpenJob: (id: string) => void }) {
@@ -80,6 +123,7 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const running = useStore(labStore, (s) => s.status?.running_job ?? null);
 
@@ -193,6 +237,12 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
               Cancel
             </button>
           )}
+          {!active && (
+            <button type="button" className="btn btn-quiet" onClick={() => setConfirmDelete(true)} data-testid="lab-delete">
+              <IconTrash small />
+              Delete
+            </button>
+          )}
         </div>
         <div className="row-wrap muted num lab-job-times">
           <span>Started {dateTime(job.started_at ?? job.created_at)}</span>
@@ -281,8 +331,9 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
         </Banner>
       )}
 
-      <LogPanel text={live.log} active={active} path={job.log_path} />
+      <LogPanel text={shownLog(live)} active={active} path={job.log_path} />
 
+      {confirmDelete && <DeleteJobDialog job={job} onClose={() => setConfirmDelete(false)} onDeleted={onBack} />}
       {confirmCancel && (
         <ConfirmDialog
           title="Cancel this job?"
@@ -295,6 +346,27 @@ export function JobView({ id, onBack, onOpenJob }: { id: string; onBack: () => v
         </ConfirmDialog>
       )}
     </div>
+  );
+}
+
+/** Forgets a finished job. Its log and leftover files go; a model it made stays. */
+export function DeleteJobDialog({ job, onClose, onDeleted }: { job: LabJob; onClose: () => void; onDeleted: () => void }) {
+  return (
+    <ConfirmDialog
+      title="Delete this job?"
+      confirm="Delete the job"
+      danger
+      onClose={onClose}
+      onConfirm={async () => {
+        await api(`/lab/jobs/${job.id}`, { method: 'DELETE' });
+        onDeleted();
+      }}
+    >
+      <p>
+        This removes the job from the list, with its log and leftover files.
+        {job.result?.model ? ` The model it made, ${job.result.model}, stays in your models.` : ' A model it made stays in your models.'}
+      </p>
+    </ConfirmDialog>
   );
 }
 
@@ -389,19 +461,25 @@ function LogPanel({ text, active, path }: { text: string; active: boolean; path:
 
 // --- what a fine-tune produced ----------------------------------------------------------------------
 
-function openInChat(model: string): void {
+/**
+ * Starts a new chat with the model a job made. A model trained with thinking switched off is
+ * opened with thinking off too: left to think, it puts its whole answer into its thoughts and
+ * the reply comes out empty.
+ */
+function openInChat(model: string, thinkingOff: boolean): void {
   void changeConversation(DRAFT_ID, { model });
+  if (thinkingOff) setThink(DRAFT_ID, false);
   navigate('chat', null);
 }
 
-function AddedModel({ model, label }: { model: string; label: string }) {
+function AddedModel({ model, label, thinkingOff = false }: { model: string; label: string; thinkingOff?: boolean }) {
   return (
     <div className="lab-added" data-testid="lab-added">
       <div className="grow">
         <span className="soft">Added to models as </span>
         <strong className="mono break">{model}</strong> <ModelLabel label={label} />
       </div>
-      <button type="button" className="btn btn-primary" onClick={() => openInChat(model)} data-testid="lab-open-chat">
+      <button type="button" className="btn btn-primary" onClick={() => openInChat(model, thinkingOff)} data-testid="lab-open-chat">
         Open in chat
       </button>
     </div>
@@ -422,7 +500,7 @@ function FinetuneResult({ job, samples, busy }: { job: LabJob; samples: Finetune
     <section className="card card-pad stack" aria-label="Result" data-testid="lab-finetune-result">
       <div className="eyebrow">Result</div>
       {model ? (
-        <AddedModel model={model} label="fine-tuned" />
+        <AddedModel model={model} label="fine-tuned" thinkingOff={job.config['enable_thinking'] === false} />
       ) : (
         <Banner kind="warn">The run finished, but it did not report a model name.</Banner>
       )}

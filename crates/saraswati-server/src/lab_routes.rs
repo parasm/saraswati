@@ -141,7 +141,8 @@ async fn job_log(
     Query(query): Query<LogQuery>,
 ) -> ApiResult<Json<Value>> {
     let job = find(&state, &id)?;
-    let chunk = jobs::read_log(&job.id, query.offset, 512 * 1024).map_err(ApiError::internal)?;
+    let finished = !matches!(job.status.as_str(), "queued" | "running");
+    let chunk = jobs::read_log(&job.id, query.offset, 512 * 1024, finished).map_err(ApiError::internal)?;
     let events = jobs::events(&chunk.text);
     // The page shows ordinary lines as the log and draws the structured ones.
     let plain: String = chunk

@@ -381,6 +381,7 @@ pub async fn bench_model(
     let mut speed = Vec::new();
     for &num_ctx in contexts {
         progress(&format!("{model}: speed at context {num_ctx}"));
+        app.refuse_while_lab_busy(provider.name())?;
         let run = speed_run(app, &provider, model, num_ctx, think).await?;
         app.store.add_benchmark(&Benchmark {
             model: model.to_string(),
@@ -409,6 +410,7 @@ pub async fn bench_model(
     let tool_ctx =
         contexts.last().copied().or(resolved.settings.num_ctx).unwrap_or(crate::app::FALLBACK_NUM_CTX);
     progress(&format!("{model}: ten tool-calling cases"));
+    app.refuse_while_lab_busy(provider.name())?;
     let tools = tool_run(&provider, model, tool_ctx, think).await;
     let passed = tools.iter().filter(|t| t.passed).count() as u32;
     app.store.add_benchmark(&Benchmark {

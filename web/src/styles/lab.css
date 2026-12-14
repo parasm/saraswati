@@ -599,3 +599,18 @@
 :root[data-phone='true'] .lab-ready-figure {
   font-size: 1.375rem;
 }
+
+.lab-history-item {
+  display: flex;
+  align-items: center;
+}
+
+.lab-history-item .lab-history-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lab-history-delete {
+  flex: none;
+  margin-right: var(--s-2);
+}

@@ -203,6 +203,50 @@ pub fn validate_dataset(path: &Path) -> Result<DatasetReport, String> {
     Ok(report)
 }
 
+/// Splits a validated dataset for a quick evaluation: up to `max` examples are held back from
+/// training and their questions returned, to be asked before and after. Only plain
+/// question-and-answer examples (one user message, one assistant message) are held back, taken
+/// from the end of the file, and none at all if the set is small (under 30 examples) or has
+/// fewer than three such examples. Returns the training file's text and the held-back questions.
+pub fn hold_out(path: &Path, max: usize) -> Result<(String, Vec<String>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let lines: Vec<&str> =
+        text.lines().map(|l| l.trim().trim_start_matches('\u{feff}')).filter(|l| !l.is_empty()).collect();
+    let question = |line: &str| -> Option<String> {
+        let value: Value = serde_json::from_str(line).ok()?;
+        let messages = value.get("messages")?.as_array()?;
+        if messages.len() != 2 || messages[0]["role"] != "user" {
+            return None;
+        }
+        let content = messages[0]["content"].as_str()?;
+        (content.len() <= 2000).then(|| content.to_string())
+    };
+    let mut held: Vec<(usize, String)> = Vec::new();
+    if lines.len() >= 30 {
+        for (index, line) in lines.iter().enumerate().rev() {
+            if held.len() == max {
+                break;
+            }
+            if let Some(prompt) = question(line) {
+                held.push((index, prompt));
+            }
+        }
+        if held.len() < 3 {
+            held.clear();
+        }
+    }
+    held.reverse();
+    let skip: std::collections::BTreeSet<usize> = held.iter().map(|(index, _)| *index).collect();
+    let mut kept = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !skip.contains(&index) {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    Ok((kept, held.into_iter().map(|(_, prompt)| prompt).collect()))
+}
+
 /// A small deterministic generator, so the synthetic set is the same on every run.
 struct Lcg(u64);
 
@@ -465,6 +509,27 @@ mod tests {
         assert!(by_line[3].0 == 6 && by_line[3].1.contains("`user` was expected"));
         assert!(by_line[4].0 == 7 && by_line[4].1.contains("is empty"));
         assert!(by_line[5].0 == 9 && by_line[5].1.contains("role `tool`"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_few_examples_are_held_back_for_a_quick_evaluation() {
+        let examples = synthetic_signoff(40);
+        let path = temp("hold.jsonl", "");
+        write_jsonl(&path, &examples).unwrap();
+        let (kept, prompts) = hold_out(&path, 5).unwrap();
+        assert_eq!(prompts.len(), 5);
+        assert_eq!(kept.lines().count(), 35);
+        // The held-back questions are the last five, in order, and are not trained on.
+        assert_eq!(prompts[4], examples[39]["messages"][0]["content"].as_str().unwrap());
+        for prompt in &prompts {
+            assert!(!kept.contains(&serde_json::to_string(prompt).unwrap()), "{prompt}");
+        }
+        // A small set is trained on whole.
+        write_jsonl(&path, &examples[..20]).unwrap();
+        let (kept, prompts) = hold_out(&path, 5).unwrap();
+        assert!(prompts.is_empty());
+        assert_eq!(kept.lines().count(), 20);
         let _ = std::fs::remove_file(path);
     }
 

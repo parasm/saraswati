@@ -50,7 +50,7 @@ is read when the server starts, so restart the server after the first build.
 ### Tests
 
 The tests drive headless Chromium against the real server and a real, small model. They start
-their own server from the test copy of the binary (`target/ui-test/v5/saraswati.exe`, or the one named by `SARASWATI_UI_BINARY`) on a free port with a temporary data folder
+their own server from the test copy of the binary (`target/ui-test/v6/saraswati.exe`, or the one named by `SARASWATI_UI_BINARY`) on a free port with a temporary data folder
 and a temporary sandbox folder for tool calls, and stop it afterwards. Nothing in your own data
 folder is read or written. They need Ollama running with `qwen3.5:4b-q4_K_M` and
 `qwen3.5:9b-q4_K_M` installed; they never pull or remove a model.

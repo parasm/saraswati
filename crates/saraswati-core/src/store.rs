@@ -675,6 +675,73 @@ impl Store {
         Ok(job)
     }
 
+    /// Creates a job only if no other job is queued or running. One statement, so two
+    /// processes starting a job at the same moment cannot both succeed.
+    pub fn create_job_if_idle(&self, kind: &str, config: &Value) -> Result<Option<Job>> {
+        let job = Job {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: kind.to_string(),
+            status: "queued".into(),
+            config: config.clone(),
+            pid: None,
+            log_path: None,
+            result: None,
+            created_at: now_ms(),
+            started_at: None,
+            finished_at: None,
+        };
+        let created = self.lock().execute(
+            "INSERT INTO jobs(id, kind, status, config, created_at)
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE status IN ('queued', 'running'))",
+            params![job.id, job.kind, job.status, job.config.to_string(), job.created_at],
+        )?;
+        Ok((created == 1).then_some(job))
+    }
+
+    /// `queued` -> `running`. False if the job is no longer queued (cancelled, or already over).
+    pub fn mark_job_running(&self, id: &str, pid: u32, log_path: &str, started_at: i64) -> Result<bool> {
+        let changed = self.lock().execute(
+            "UPDATE jobs SET status = 'running', pid = ?2, log_path = ?3, started_at = ?4
+             WHERE id = ?1 AND status = 'queued'",
+            params![id, pid, log_path, started_at],
+        )?;
+        if changed == 0 {
+            // Still worth recording where the log is, whatever the status became.
+            self.lock().execute(
+                "UPDATE jobs SET pid = ?2, log_path = ?3, started_at = COALESCE(started_at, ?4) WHERE id = ?1",
+                params![id, pid, log_path, started_at],
+            )?;
+        }
+        Ok(changed == 1)
+    }
+
+    /// Progress and details. Never touches the status.
+    pub fn set_job_result(&self, id: &str, result: &Value) -> Result<()> {
+        self.lock().execute("UPDATE jobs SET result = ?2 WHERE id = ?1", params![id, result.to_string()])?;
+        Ok(())
+    }
+
+    /// Ends a job that is still queued or running. False if it had already ended.
+    pub fn finish_job(&self, id: &str, status: &str, result: &Value, finished_at: i64) -> Result<bool> {
+        let changed = self.lock().execute(
+            "UPDATE jobs SET status = ?2, result = ?3, finished_at = ?4
+             WHERE id = ?1 AND status IN ('queued', 'running')",
+            params![id, status, result.to_string(), finished_at],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Marks a job that is still queued or running as cancelled, keeping its result.
+    pub fn cancel_job(&self, id: &str, finished_at: i64) -> Result<bool> {
+        let changed = self.lock().execute(
+            "UPDATE jobs SET status = 'cancelled', finished_at = ?2
+             WHERE id = ?1 AND status IN ('queued', 'running')",
+            params![id, finished_at],
+        )?;
+        Ok(changed == 1)
+    }
+
     pub fn update_job(&self, job: &Job) -> Result<()> {
         self.lock().execute(
             "UPDATE jobs SET status = ?2, pid = ?3, log_path = ?4, result = ?5, started_at = ?6, finished_at = ?7

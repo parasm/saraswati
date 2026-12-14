@@ -165,7 +165,7 @@ fn is_active(status: &str) -> bool {
 /// Brings stored statuses in line with reality: a job that says `running` but whose supervisor
 /// is gone (the PC restarted, or the process was stopped from outside) becomes `interrupted`.
 pub fn refresh(store: &Store) -> Result<()> {
-    for mut job in store.list_jobs()? {
+    for job in store.list_jobs()? {
         if !is_active(&job.status) {
             continue;
         }
@@ -174,21 +174,17 @@ pub fn refresh(store: &Store) -> Result<()> {
         if supervisor_alive(&job) || (job.status == "queued" && young) {
             continue;
         }
-        // Read once more: the supervisor may have finished between the two looks.
-        let latest = store.get_job(&job.id)?;
-        if !is_active(&latest.status) {
-            continue;
-        }
-        job = latest;
-        job.status = "interrupted".into();
-        job.finished_at = Some(now_ms());
-        let mut result = job.result.take().unwrap_or_else(|| json!({}));
+        let mut result = job.result.clone().unwrap_or_else(|| json!({}));
         result["error"] = json!(
             "the job's process is gone: the PC restarted or the process was stopped from outside. Start it again."
         );
-        job.result = Some(result);
-        store.update_job(&job)?;
-        append_log(&job.id, &format!("[{}] == interrupted: the supervising process is gone", clock()));
+        // Only if it is still unfinished: the supervisor may have finished between the two looks.
+        if store.finish_job(&job.id, "interrupted", &result, now_ms())? {
+            // The supervisor is gone; a step it started may not be. That process is ours (its
+            // id and start time were recorded when it was started) and it holds the GPU.
+            stop_recorded_step(&job.id);
+            append_log(&job.id, &format!("[{}] == interrupted: the supervising process is gone", clock()));
+        }
     }
     Ok(())
 }
@@ -203,9 +199,41 @@ pub fn get(store: &Store, id: &str) -> Result<Job> {
     Ok(store.get_job(id)?)
 }
 
-/// The job that currently owns the GPU, if any.
+/// The job that is queued or running, if any (there is at most one).
 pub fn running(store: &Store) -> Result<Option<Job>> {
     Ok(list(store)?.into_iter().find(|job| is_active(&job.status)))
+}
+
+/// The running job that needs the GPU to itself, if any. Setting up a Python environment is a
+/// job too, but it only downloads and unpacks, so chat carries on during it.
+pub fn gpu_job_running(store: &Store) -> Result<Option<Job>> {
+    Ok(running(store)?.filter(|job| !job.kind.starts_with("setup-")))
+}
+
+/// The process a step started, recorded while it runs.
+fn step_record(id: &str) -> Option<SupervisorRecord> {
+    let text = std::fs::read_to_string(job_dir(id).join("step.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn stop_recorded_step(id: &str) {
+    if let Some(record) = step_record(id)
+        && crate::runtime::same_process_alive(record.pid, record.start_time)
+    {
+        crate::runtime::kill_tree(record.pid);
+    }
+    let _ = std::fs::remove_file(job_dir(id).join("step.json"));
+}
+
+/// The start time of a process that was just started (the process table can lag a moment).
+fn start_time_of_new_process(pid: u32) -> Option<u64> {
+    for _ in 0..10 {
+        if let Some(start) = crate::runtime::process_start_time(pid) {
+            return Some(start);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    None
 }
 
 /// Creates a job and starts its supervisor. One job at a time: the GPU is not shared.
@@ -218,36 +246,45 @@ pub fn start(
     config: &Value,
     build: impl FnOnce(&str, &Path) -> std::result::Result<Vec<Step>, String>,
 ) -> Result<Job> {
-    if let Some(active) = running(store)? {
-        return Err(JobError::Other(format!(
+    let busy = |active: &Job| {
+        JobError::Other(format!(
             "a {} job is already running ({}). Wait for it or cancel it first.",
             active.kind, active.id
-        )));
+        ))
+    };
+    if let Some(active) = running(store)? {
+        return Err(busy(&active));
     }
     let cli = cli_binary().ok_or_else(|| {
         JobError::Other("the `saraswati` command-line program was not found; it runs Lab jobs".into())
     })?;
-    let mut job = store.create_job(kind, config)?;
+    // One statement decides "nothing else is running" and creates the job, so two starts at the
+    // same moment (the app and a terminal) cannot both win.
+    let Some(job) = store.create_job_if_idle(kind, config)? else {
+        return Err(match running(store)? {
+            Some(active) => busy(&active),
+            None => JobError::Other("another job was being started at the same moment; try again".into()),
+        });
+    };
     let dir = job_dir(&job.id);
     std::fs::create_dir_all(&dir).map_err(other)?;
-    let plan = match build(&job.id, &dir) {
-        Ok(plan) => plan,
-        Err(message) => {
-            job.status = "failed".into();
-            job.finished_at = Some(now_ms());
-            job.result = Some(json!({ "error": message }));
-            store.update_job(&job)?;
-            return Err(JobError::Other(message));
-        }
+    let fail = |message: String| -> JobError {
+        let _ = store.finish_job(&job.id, "failed", &json!({ "error": message }), now_ms());
+        JobError::Other(message)
     };
-    std::fs::write(dir.join("plan.json"), serde_json::to_vec_pretty(&plan).map_err(other)?).map_err(other)?;
+    let plan = build(&job.id, &dir).map_err(&fail)?;
+    std::fs::write(dir.join("plan.json"), serde_json::to_vec_pretty(&plan).map_err(other)?)
+        .map_err(|e| fail(e.to_string()))?;
     let log_file = log_path(&job.id);
-    job.log_path = Some(log_file.display().to_string());
     append_log(&job.id, &format!("[{}] == job {} ({kind}), {} steps", clock(), job.id, plan.len()));
 
     crate::runtime::keep_std_handles_private();
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_file).map_err(other)?;
-    let log_err = log.try_clone().map_err(other)?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_file)
+        .map_err(|e| fail(e.to_string()))?;
+    let log_err = log.try_clone().map_err(|e| fail(e.to_string()))?;
     let mut command = std::process::Command::new(&cli);
     command
         .args(["lab", "supervise", &job.id])
@@ -260,46 +297,41 @@ pub fn start(
         // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, as for the runtimes.
         command.creation_flags(0x0800_0000 | 0x0000_0200);
     }
-    let child = match command.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            job.status = "failed".into();
-            job.finished_at = Some(now_ms());
-            job.result = Some(json!({ "error": format!("could not start the supervisor: {e}") }));
-            store.update_job(&job)?;
-            return Err(JobError::Other(format!("could not start {}: {e}", cli.display())));
-        }
-    };
+    let child = command.spawn().map_err(|e| fail(format!("could not start {}: {e}", cli.display())))?;
     let pid = child.id();
-    let record = SupervisorRecord { pid, start_time: crate::runtime::process_start_time(pid) };
+    let record = SupervisorRecord { pid, start_time: start_time_of_new_process(pid) };
     std::fs::write(dir.join("supervisor.json"), serde_json::to_vec(&record).map_err(other)?)
         .map_err(other)?;
     drop(child); // not waited on: it outlives this process
-    job.pid = Some(pid);
-    job.status = "running".into();
-    job.started_at = Some(now_ms());
-    store.update_job(&job)?;
-    Ok(job)
+    // Only a job that is still `queued` becomes `running`: if it was cancelled in this instant,
+    // or its supervisor already failed and said why, that is not written over.
+    let marked = store.mark_job_running(&job.id, pid, &log_file.display().to_string(), now_ms())?;
+    let stored = store.get_job(&job.id)?;
+    if !marked && stored.status == "cancelled" {
+        crate::runtime::kill_tree(pid);
+    }
+    Ok(stored)
 }
 
 /// Stops a running job: its supervisor and everything the supervisor started.
 pub fn cancel(store: &Store, id: &str) -> Result<Job> {
-    let mut job = get(store, id)?;
+    let job = get(store, id)?;
     if !is_active(&job.status) {
         return Ok(job);
     }
-    // Recorded first: the supervisor sees its step end when the step's process is stopped, and
-    // must find "cancelled" already there so that it does not report a failure.
-    job.status = "cancelled".into();
-    job.finished_at = Some(now_ms());
-    store.update_job(&job)?;
-    if let Some(record) = supervisor_record(id)
-        && crate::runtime::same_process_alive(record.pid, record.start_time)
-    {
-        crate::runtime::kill_tree(record.pid);
+    // Recorded first, and only if the job is still unfinished: the supervisor sees its step end
+    // when the step's process is stopped, and must find "cancelled" already there so that it
+    // does not report a failure.
+    if store.cancel_job(id, now_ms())? {
+        if let Some(record) = supervisor_record(id)
+            && crate::runtime::same_process_alive(record.pid, record.start_time)
+        {
+            crate::runtime::kill_tree(record.pid);
+        }
+        stop_recorded_step(id);
+        append_log(id, &format!("[{}] == cancelled", clock()));
     }
-    append_log(id, &format!("[{}] == cancelled", clock()));
-    Ok(job)
+    Ok(store.get_job(id)?)
 }
 
 /// Forgets a finished job: its row, its log and whatever it left in its folder (a failed run
@@ -327,7 +359,8 @@ pub struct LogChunk {
     pub size: u64,
 }
 
-pub fn read_log(id: &str, offset: u64, max_bytes: u64) -> Result<LogChunk> {
+/// `finished`: the job has ended, so a last line without a line break is complete too.
+pub fn read_log(id: &str, offset: u64, max_bytes: u64, finished: bool) -> Result<LogChunk> {
     let path = log_path(id);
     let Ok(mut file) = std::fs::File::open(&path) else {
         return Ok(LogChunk { text: String::new(), next_offset: 0, size: 0 });
@@ -337,13 +370,19 @@ pub fn read_log(id: &str, offset: u64, max_bytes: u64) -> Result<LogChunk> {
     file.seek(SeekFrom::Start(start)).map_err(other)?;
     let mut bytes = Vec::new();
     file.take(max_bytes).read_to_end(&mut bytes).map_err(other)?;
-    // Hand out whole lines only, unless a single line is longer than the window.
+    // Hand out whole lines only. Two exceptions: a line longer than the window is cut (never
+    // inside a character), and the last line of a finished job is complete without a line break.
+    let at_end = start + bytes.len() as u64 >= size;
     let mut end = bytes.len();
-    if start + (end as u64) < size || !bytes.ends_with(b"\n") {
-        if let Some(position) = bytes.iter().rposition(|b| *b == b'\n') {
-            end = position + 1;
-        } else if start + (end as u64) >= size {
-            end = 0; // an unfinished line at the end of the file: wait for the rest
+    if !(at_end && (finished || bytes.ends_with(b"\n"))) {
+        match bytes.iter().rposition(|b| *b == b'\n') {
+            Some(position) => end = position + 1,
+            None if at_end => end = 0, // an unfinished line of a running job: wait for the rest
+            None => {
+                while end > 0 && std::str::from_utf8(&bytes[..end]).is_err_and(|e| e.error_len().is_none()) {
+                    end -= 1;
+                }
+            }
         }
     }
     bytes.truncate(end);
@@ -366,14 +405,13 @@ fn load_plan(id: &str) -> Result<Vec<Step>> {
 }
 
 fn set_progress(store: &Store, id: &str, index: usize, of: usize, step: &Step) -> Result<()> {
-    let mut job = store.get_job(id)?;
-    let mut result = job.result.take().unwrap_or_else(|| json!({}));
+    let mut result = store.get_job(id)?.result.unwrap_or_else(|| json!({}));
     result["step"] = json!(step.name);
     result["step_about"] = json!(step.about);
     result["step_index"] = json!(index);
     result["steps"] = json!(of);
-    job.result = Some(result);
-    store.update_job(&job)?;
+    // Only the result: the status belongs to whoever changes it (cancel may be doing so now).
+    store.set_job_result(id, &result)?;
     Ok(())
 }
 
@@ -391,13 +429,10 @@ pub async fn supervise(app: &Saraswati, id: &str) -> Result<String> {
         Ok(status) => Ok(status),
         Err(problem) => {
             append_log(id, &format!("[{}] == the supervisor failed: {problem}", clock()));
-            if let Ok(mut job) = app.store.get_job(id) {
-                let mut result = job.result.take().unwrap_or_else(|| json!({}));
+            if let Ok(job) = app.store.get_job(id) {
+                let mut result = job.result.unwrap_or_else(|| json!({}));
                 result["error"] = json!(format!("the job could not be run: {problem}"));
-                job.result = Some(result);
-                job.status = "failed".into();
-                job.finished_at = Some(now_ms());
-                let _ = app.store.update_job(&job);
+                let _ = app.store.finish_job(id, "failed", &result, now_ms());
             }
             Err(problem)
         }
@@ -434,29 +469,30 @@ async fn run_plan(app: &Saraswati, id: &str) -> Result<String> {
         }
     }
 
-    let mut job = app.store.get_job(id)?;
+    let job = app.store.get_job(id)?;
     if job.status == "cancelled" {
         return Ok(job.status);
     }
-    let mut result = job.result.take().unwrap_or_else(|| json!({}));
+    let mut result = job.result.unwrap_or_else(|| json!({}));
     if let Some(details) = script_result(id) {
         result["details"] = details;
     }
     if let Some(model) = imported {
         result["model"] = json!(model);
     }
-    job.status = match &failure {
+    let status = match &failure {
         Some(message) => {
             result["error"] = json!(message);
-            "failed".into()
+            "failed"
         }
-        None => "succeeded".into(),
+        None => "succeeded",
     };
-    job.result = Some(result);
-    job.finished_at = Some(now_ms());
-    app.store.update_job(&job)?;
-    append_log(id, &format!("[{}] == {}", clock(), job.status));
-    Ok(job.status)
+    // Written only if the job is still unfinished: a cancel that landed meanwhile stands.
+    if !app.store.finish_job(id, status, &result, now_ms())? {
+        return Ok(app.store.get_job(id)?.status);
+    }
+    append_log(id, &format!("[{}] == {status}", clock()));
+    Ok(status.to_string())
 }
 
 /// Runs one step. `Ok(Some(name))` when the step registered a model.
@@ -510,7 +546,17 @@ async fn run_step(
             }
             #[cfg(windows)]
             command.creation_flags(0x0800_0000);
-            let status = command.status().await.map_err(|e| format!("could not start `{program}`: {e}"))?;
+            let mut child = command.spawn().map_err(|e| format!("could not start `{program}`: {e}"))?;
+            // Recorded so that, if this supervisor is stopped from outside, the step it left
+            // behind can still be found and stopped (it would otherwise keep the GPU).
+            let record_path = job_dir(id).join("step.json");
+            if let Some(pid) = child.id() {
+                let record = SupervisorRecord { pid, start_time: start_time_of_new_process(pid) };
+                let _ = std::fs::write(&record_path, serde_json::to_vec(&record).unwrap_or_default());
+            }
+            let status = child.wait().await;
+            let _ = std::fs::remove_file(&record_path);
+            let status = status.map_err(|e| format!("`{program}` could not be waited for: {e}"))?;
             if status.success() {
                 Ok(None)
             } else {
@@ -678,7 +724,7 @@ mod tests {
             let result = stored.result.unwrap();
             assert_eq!(result["steps"], 2);
             assert_eq!(result["details"]["habit_rate"], 1.0);
-            let log = read_log(&job.id, 0, 1 << 20).unwrap();
+            let log = read_log(&job.id, 0, 1 << 20, true).unwrap();
             let first = log.text.find("first-line").unwrap();
             let second = log.text.find("step 2/2").unwrap();
             assert!(first < second, "{}", log.text);
@@ -703,7 +749,7 @@ mod tests {
             let stored = app.store.get_job(&job.id).unwrap();
             let error = stored.result.unwrap()["error"].as_str().unwrap().to_string();
             assert!(error.contains("`broken`") && error.contains("exit code 3"), "{error}");
-            assert!(!read_log(&job.id, 0, 1 << 20).unwrap().text.contains("should-not-run"));
+            assert!(!read_log(&job.id, 0, 1 << 20, true).unwrap().text.contains("should-not-run"));
         });
     }
 
@@ -841,22 +887,98 @@ mod tests {
     }
 
     #[test]
+    fn status_changes_do_not_overwrite_each_other() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            // Only one job can be created while another is unfinished.
+            let first = app.store.create_job_if_idle("test", &json!({})).unwrap().unwrap();
+            assert!(app.store.create_job_if_idle("test", &json!({})).unwrap().is_none());
+            // Cancelled while still queued: it never becomes running.
+            assert!(app.store.cancel_job(&first.id, 1).unwrap());
+            assert!(!app.store.mark_job_running(&first.id, 1, "log", 1).unwrap());
+            assert_eq!(app.store.get_job(&first.id).unwrap().status, "cancelled");
+            // Progress written afterwards does not bring it back to life, nor does a late finish.
+            app.store.set_job_result(&first.id, &json!({ "step": "train" })).unwrap();
+            assert!(!app.store.finish_job(&first.id, "succeeded", &json!({}), 2).unwrap());
+            let stored = app.store.get_job(&first.id).unwrap();
+            assert_eq!(stored.status, "cancelled");
+            assert_eq!(stored.result.unwrap()["step"], "train");
+            // With that one over, the next job can be created.
+            assert!(app.store.create_job_if_idle("test", &json!({})).unwrap().is_some());
+        });
+    }
+
+    #[test]
+    fn a_step_left_behind_by_a_dead_supervisor_is_stopped() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let job = planted(&app, &[step("one", shell("echo hi"))]);
+            // The supervisor is gone (no record of it), but a step it started is still running.
+            let mut orphan = if cfg!(windows) {
+                std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1 >NUL"]).spawn().unwrap()
+            } else {
+                std::process::Command::new("sleep").arg("30").spawn().unwrap()
+            };
+            let record = SupervisorRecord {
+                pid: orphan.id(),
+                start_time: crate::runtime::process_start_time(orphan.id()),
+            };
+            std::fs::write(job_dir(&job.id).join("step.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+            assert!(gpu_job_running(&app.store).unwrap().is_none());
+            assert_eq!(app.store.get_job(&job.id).unwrap().status, "interrupted");
+            let _ = orphan.wait();
+            assert!(!crate::runtime::same_process_alive(record.pid, record.start_time));
+            // A process whose start time was never recorded is not treated as ours.
+            assert!(!crate::runtime::same_process_alive(std::process::id(), None));
+        });
+    }
+
+    #[test]
+    fn setting_up_an_environment_does_not_claim_the_gpu() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let mut job = app.store.create_job("setup-finetune", &json!({})).unwrap();
+            job.status = "running".into();
+            app.store.update_job(&job).unwrap();
+            let me = SupervisorRecord {
+                pid: std::process::id(),
+                start_time: crate::runtime::process_start_time(std::process::id()),
+            };
+            std::fs::create_dir_all(job_dir(&job.id)).unwrap();
+            std::fs::write(job_dir(&job.id).join("supervisor.json"), serde_json::to_vec(&me).unwrap())
+                .unwrap();
+            assert!(running(&app.store).unwrap().is_some());
+            assert!(gpu_job_running(&app.store).unwrap().is_none());
+        });
+    }
+
+    #[test]
     fn the_log_is_handed_out_in_whole_lines() {
         with_data_dir(|| {
             let id = "log-test";
             std::fs::create_dir_all(job_dir(id)).unwrap();
             std::fs::write(log_path(id), "one\ntwo\nthr").unwrap();
-            let first = read_log(id, 0, 1 << 20).unwrap();
+            let first = read_log(id, 0, 1 << 20, false).unwrap();
             assert_eq!(first.text, "one\ntwo\n");
             assert_eq!(first.next_offset, 8);
-            let again = read_log(id, first.next_offset, 1 << 20).unwrap();
+            let again = read_log(id, first.next_offset, 1 << 20, false).unwrap();
             assert_eq!(again.text, "");
+            // Once the job has ended, the last line is complete even without a line break.
+            assert_eq!(read_log(id, first.next_offset, 1 << 20, true).unwrap().text, "thr");
             std::fs::write(log_path(id), "one\ntwo\nthree\n").unwrap();
-            let rest = read_log(id, first.next_offset, 1 << 20).unwrap();
+            let rest = read_log(id, first.next_offset, 1 << 20, false).unwrap();
             assert_eq!(rest.text, "three\n");
             // A small window still ends on a line break.
-            assert_eq!(read_log(id, 0, 6).unwrap().text, "one\n");
-            assert_eq!(read_log("no-such-job", 0, 100).unwrap().size, 0);
+            assert_eq!(read_log(id, 0, 6, false).unwrap().text, "one\n");
+            assert_eq!(read_log("no-such-job", 0, 100, false).unwrap().size, 0);
+            // A line longer than the window is cut between characters, never inside one.
+            std::fs::write(log_path(id), "aé".repeat(40)).unwrap();
+            let cut = read_log(id, 0, 4, false).unwrap();
+            assert_eq!(cut.text, "aéa");
+            assert_eq!(cut.next_offset, 4);
+            let cut = read_log(id, 0, 5, false).unwrap();
+            assert_eq!(cut.text, "aéa");
+            assert_eq!(cut.next_offset, 4);
         });
     }
 

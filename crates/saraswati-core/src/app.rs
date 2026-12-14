@@ -367,19 +367,51 @@ impl Saraswati {
         if crate::runtime::stop("llamacpp", "llama-server") {
             unloaded.push("llama-server".into());
         }
+        // Unloading is asynchronous in Ollama (it finishes a request in flight first): wait
+        // until it reports nothing loaded, so a reading of free GPU memory taken next is real.
+        if !unloaded.is_empty() {
+            for _ in 0..40 {
+                let mut still_loaded = false;
+                for provider in self.providers().unwrap_or_default() {
+                    if matches!(provider.loaded().await, Ok(models) if !models.is_empty()) {
+                        still_loaded = true;
+                    }
+                }
+                if !still_loaded {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
         unloaded
+    }
+
+    /// Refuses when a Lab job holds the GPU and `provider` is one of Saraswati's own runtimes
+    /// (a remote server is not affected). Called before a model is loaded and again before
+    /// every later request of a turn or benchmark, because a job can start in between.
+    /// If the check itself fails, the answer is "busy": loading beside a job breaks both.
+    pub fn refuse_while_lab_busy(&self, provider: &str) -> Result<()> {
+        let managed = self.settings.providers()?.iter().any(|c| c.name == provider && c.managed);
+        if !managed {
+            return Ok(());
+        }
+        match crate::jobs::gpu_job_running(&self.store) {
+            Ok(None) => Ok(()),
+            Ok(Some(job)) => Err(AppError::Other(format!(
+                "a Lab job ({}) is using the GPU. Wait for it to finish, or cancel it in the Lab, then ask again.",
+                job.kind
+            ))),
+            Err(e) => {
+                Err(AppError::Other(format!("could not check whether a Lab job is using the GPU: {e}")))
+            }
+        }
     }
 
     /// Makes sure the runtime for `resolved` is up and holds the GPU alone: one model at a time.
     /// Managed runtimes are started on demand; a llama-server model is (re)started with its own flags.
     pub async fn prepare_model(&self, resolved: &ResolvedModel) -> Result<()> {
         // A Lab job holds the GPU by itself; loading a chat model beside it would make both fail.
-        if let Ok(Some(job)) = crate::jobs::running(&self.store) {
-            return Err(AppError::Other(format!(
-                "a Lab job ({}) is using the GPU. Wait for it to finish, or cancel it in the Lab, then ask again.",
-                job.kind
-            )));
-        }
+        self.refuse_while_lab_busy(resolved.provider.name())?;
         let configs = self.settings.providers()?;
         let Some(config) = configs.iter().find(|c| c.name == resolved.provider.name()) else { return Ok(()) };
         if !config.managed {

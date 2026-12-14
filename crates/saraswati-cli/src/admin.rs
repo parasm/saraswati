@@ -135,6 +135,7 @@ pub async fn models(app: Arc<Saraswati>, command: ModelsCommand) -> Result<i32> 
                         "role": saved.as_ref().and_then(|s| s.role.clone()),
                         "label": saved.as_ref().and_then(|s| s.label.clone()),
                         "origin": saved.as_ref().and_then(|s| s.origin.clone()),
+                        "lab": saved.as_ref().and_then(|s| s.notes.as_ref()).and_then(|n| n.get("lab")).cloned(),
                         "default": default.as_deref() == Some(m.name.as_str()),
                     })
                 })

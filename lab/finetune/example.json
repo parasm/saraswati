@@ -1,0 +1,19 @@
+{
+  "base": "unsloth/Qwen3.5-0.8B",
+  "dataset": "C:/Users/you/saraswati-workspace/my-examples.jsonl",
+  "name": "my-tuned-model",
+  "preset": "standard",
+  "max_steps": 0,
+  "epochs": 3.0,
+  "max_seq_length": 1024,
+  "lora_rank": 16,
+  "batch_size": 2,
+  "grad_accum": 4,
+  "learning_rate": 0.0002,
+  "load_in_4bit": false,
+  "enable_thinking": false,
+  "quant": "Q8_0",
+  "ctx": 8192,
+  "eval_prompts": [],
+  "habit": null
+}

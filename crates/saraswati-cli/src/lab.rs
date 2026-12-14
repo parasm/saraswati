@@ -197,11 +197,11 @@ fn describe(job: &Job) -> String {
     text
 }
 
-/// Prints the log from `offset` on and returns the new offset.
-fn print_log(id: &str, offset: u64) -> Result<u64> {
+/// Prints the log from `offset` on and returns the new offset. `finished`: the job has ended.
+fn print_log(id: &str, offset: u64, finished: bool) -> Result<u64> {
     let mut offset = offset;
     loop {
-        let chunk = jobs::read_log(id, offset, 256 * 1024)?;
+        let chunk = jobs::read_log(id, offset, 256 * 1024, finished)?;
         if chunk.text.is_empty() {
             return Ok(chunk.next_offset.max(offset));
         }
@@ -228,12 +228,12 @@ async fn follow(app: &Saraswati, id: &str, quiet: bool, timeout: Option<Duration
     let mut offset = 0;
     loop {
         if !quiet {
-            offset = print_log(id, offset)?;
+            offset = print_log(id, offset, false)?;
         }
         let job = jobs::get(&app.store, id)?;
         if !matches!(job.status.as_str(), "queued" | "running") {
             if !quiet {
-                print_log(id, offset)?;
+                print_log(id, offset, true)?;
             }
             return Ok(job);
         }
@@ -410,7 +410,7 @@ pub async fn run(app: Arc<Saraswati>, command: LabCommand) -> Result<()> {
             if keep {
                 follow(&app, &job.id, false, None).await?;
             } else {
-                print_log(&job.id, 0)?;
+                print_log(&job.id, 0, !matches!(job.status.as_str(), "queued" | "running"))?;
             }
         }
         LabCommand::Wait { id, timeout_minutes } => {

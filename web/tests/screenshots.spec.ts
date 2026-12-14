@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO } from './backend';
 import { expect, openApp, send, test, waitForReply } from './fixtures';
-import { failedJob, finishedFinetune, finishedHeretic, interruptedJob, mockLab, runningFinetune } from './lab-mocks';
+import { finishedHeretic, interruptedJob, mockLab } from './lab-mocks';
 
 const OUT = path.join(REPO, 'docs', 'screenshots');
 
@@ -224,8 +224,7 @@ test('screenshots of the Lab', async ({ page, backend }) => {
       }),
     ).join('\n') + '\n',
   );
-  const running = runningFinetune();
-  await mockLab(page, { jobs: [finishedHeretic(), finishedFinetune(), interruptedJob(), failedJob()], startAs: running });
+  await mockLab(page, { jobs: [finishedHeretic(), interruptedJob()] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, backend);
   await page.getByTestId('nav-lab').click();
@@ -244,16 +243,9 @@ test('screenshots of the Lab', async ({ page, backend }) => {
   await page.getByTestId('lab-heretic-form').evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await shot('lab-heretic');
 
-  await page.getByTestId('lab-history').evaluate((el) => el.scrollIntoView({ block: 'end' }));
-  await shot('lab-history');
-
-  await page.getByTestId('lab-history-row').filter({ hasText: 'Fine-tune' }).filter({ hasText: 'finished' }).click();
-  await expect(page.getByTestId('lab-finetune-result')).toBeVisible();
-  await shot('lab-finetune-result');
-  await page.getByTestId('lab-samples').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await shot('lab-finetune-samples');
-  await page.getByTestId('lab-back').click();
-
+  // The history, a running job and a finished fine-tune are photographed from REAL jobs by
+  // tests/lab-real.spec.ts (lab-history, lab-running, lab-finetune-result, lab-finetune-samples).
+  // What follows are the states that cannot be produced quickly for real.
   await page.getByTestId('lab-history-row').filter({ hasText: 'Modify' }).click();
   await expect(page.getByTestId('lab-heretic-result')).toBeVisible();
   await shot('lab-heretic-result');
@@ -264,11 +256,4 @@ test('screenshots of the Lab', async ({ page, backend }) => {
   await shot('lab-interrupted');
   await page.getByTestId('lab-back').click();
 
-  // A running job: start the built-in example (answered by the stand-in) and let the chart fill.
-  await page.getByTestId('lab-tab-finetune').click();
-  await page.getByTestId('lab-smoke').check();
-  await page.getByTestId('lab-finetune-start').click();
-  await expect(page.getByTestId('lab-job')).toHaveAttribute('data-status', 'running');
-  await expect.poll(async () => Number(await page.getByTestId('loss-chart').getAttribute('data-points')), { timeout: 30_000 }).toBeGreaterThanOrEqual(30);
-  await shot('lab-running');
 });

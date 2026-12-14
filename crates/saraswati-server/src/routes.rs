@@ -73,6 +73,22 @@ impl From<AppError> for ApiError {
 
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
+/// What the Lab recorded about a model it made, in the form the Models screen shows.
+fn lab_summary(lab: &Value) -> Value {
+    let kind = lab["kind"].as_str().unwrap_or("fine-tuned");
+    let job_kind = if kind == "modified" { "heretic" } else { "finetune" };
+    json!({
+        "kind": kind,
+        "base": lab["base"],
+        "licence": lab["licence"],
+        "method": lab["method"],
+        "preset": lab["preset_title"],
+        "job": lab["job"],
+        "adapter": lab["adapter"],
+        "summary": saraswati_core::lab::summarize_result(job_kind, &lab["result"]),
+    })
+}
+
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/status", get(status))
@@ -463,10 +479,18 @@ fn model_row(
         "role": saved.and_then(|s| s.role.clone()),
         "label": saved.and_then(|s| s.label.clone()),
         "origin": saved.and_then(|s| s.origin.clone()),
+        // For a model the Lab made: its base, the base's licence, how it was made, and the
+        // numbers reported for it (loss and habit rates, or Heretic's scores against the baseline).
+        "lab": saved.and_then(|s| s.notes.as_ref()).and_then(|n| n.get("lab")).map(lab_summary),
         "capabilities": capabilities["list"],
         "max_context": capabilities["max_context"],
         "thinking_optional": capabilities["thinking_optional"],
-        "license": capabilities.get("license").cloned().filter(|l| !l.is_null()).or_else(|| entry.map(|e| json!(e.license))),
+        "license": capabilities
+            .get("license")
+            .cloned()
+            .filter(|l| !l.is_null())
+            .or_else(|| entry.map(|e| json!(e.license)))
+            .or_else(|| saved.and_then(|s| s.notes.as_ref()).and_then(|n| n["lab"].get("licence")).cloned()),
         "vision": capabilities["list"].as_array().is_some_and(|l| l.iter().any(|c| c == "vision")),
         "tools": capabilities["list"].as_array().is_some_and(|l| l.iter().any(|c| c == "tools")),
         "default": default.as_deref() == Some(name),
