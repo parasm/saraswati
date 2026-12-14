@@ -371,8 +371,16 @@ pub fn stop(name: &str, program: &str) -> bool {
         let _ = std::fs::remove_file(pid_file(name));
         return false;
     };
+    let stopped = kill_tree(pid);
+    let _ = std::fs::remove_file(pid_file(name));
+    stopped
+}
+
+/// Stops a process and everything it started, children first (Ollama starts one runner per
+/// loaded model; a Lab job starts uv, which starts Python). Only ever called with a process id
+/// Saraswati recorded when it started that process.
+pub fn kill_tree(pid: u32) -> bool {
     let system = refreshed();
-    // Children first (Ollama starts one runner process per loaded model).
     let mut family = vec![pid];
     let mut index = 0;
     while index < family.len() {
@@ -390,8 +398,22 @@ pub fn stop(name: &str, program: &str) -> bool {
             stopped |= process.kill();
         }
     }
-    let _ = std::fs::remove_file(pid_file(name));
     stopped
+}
+
+/// When the process with this id started (seconds since the epoch), if it is running.
+pub fn process_start_time(pid: u32) -> Option<u64> {
+    refreshed().process(Pid::from_u32(pid)).map(|p| p.start_time())
+}
+
+/// True when `pid` is running and is the same process that was recorded: Windows reuses
+/// process ids, so the start time recorded at launch must match too.
+pub fn same_process_alive(pid: u32, recorded_start: Option<u64>) -> bool {
+    match (process_start_time(pid), recorded_start) {
+        (Some(actual), Some(recorded)) => recorded.abs_diff(actual) <= 2,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
 }
 
 #[cfg(test)]

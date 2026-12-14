@@ -287,20 +287,7 @@ async fn machine_live(State(state): State<AppState>) -> ApiResult<Json<Value>> {
 }
 
 async fn unload_all(State(state): State<AppState>) -> ApiResult<Json<Value>> {
-    let mut unloaded = Vec::new();
-    for provider in state.app.providers()? {
-        if let Ok(models) = provider.loaded().await {
-            for model in models {
-                if provider.unload(&model.name).await.is_ok() {
-                    unloaded.push(model.name);
-                }
-            }
-        }
-    }
-    if saraswati_core::runtime::stop("llamacpp", "llama-server") {
-        unloaded.push("llama-server".into());
-    }
-    Ok(Json(json!({ "unloaded": unloaded })))
+    Ok(Json(json!({ "unloaded": state.app.unload_all().await })))
 }
 
 // --- models -----------------------------------------------------------------------------------

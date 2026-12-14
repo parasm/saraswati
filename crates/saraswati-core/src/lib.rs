@@ -11,6 +11,8 @@ pub mod bench_agent;
 pub mod catalog;
 pub mod direct;
 pub mod hf;
+pub mod jobs;
+pub mod lab_data;
 pub mod mcp;
 pub mod paths;
 pub mod permissions;

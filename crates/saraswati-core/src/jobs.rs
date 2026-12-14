@@ -1,0 +1,757 @@
+//! Lab jobs: pipelines that take minutes or hours and must outlive whatever started them.
+//!
+//! A job is a list of steps (its *plan*). It is run by a **supervisor**: a separate, detached
+//! `saraswati lab supervise <id>` process that executes the steps one after another, appends
+//! everything to the job's log file and records progress in SQLite. The app, the server and
+//! the CLI only read the database and the log, so closing any of them does not stop a job, and
+//! after a restart the status is simply read back (or found to be `interrupted` if the
+//! supervisor is gone).
+//!
+//! Layout: `<data>/lab/jobs/<id>/` holds `plan.json`, `job.log`, `supervisor.json` and, when a
+//! pipeline's own scripts write one, `result.json`.
+
+use crate::app::{GgufRegistration, Saraswati};
+use crate::store::{Job, Store};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+/// Lines a pipeline script prints for the UI (loss points, progress) start with this.
+pub const EVENT_PREFIX: &str = "@@saraswati ";
+
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    #[error(transparent)]
+    Store(#[from] crate::store::StoreError),
+    #[error("{0}")]
+    Other(String),
+}
+
+type Result<T> = std::result::Result<T, JobError>;
+
+fn other(e: impl std::fmt::Display) -> JobError {
+    JobError::Other(e.to_string())
+}
+
+/// One step of a job.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Step {
+    /// Short name shown in the log and the UI: `gpu`, `train`, `convert`, ...
+    pub name: String,
+    /// One line for a person: what this step does.
+    pub about: String,
+    #[serde(flatten)]
+    pub action: StepAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum StepAction {
+    /// Unload Saraswati's chat models, check that enough GPU memory is free, and work out the
+    /// cap later steps must stay under so the desktop keeps working.
+    ExclusiveGpu { min_free_mib: u64, reserve_mib: u64 },
+    /// Run one program to completion. Output goes to the job log; a non-zero exit fails the job.
+    Command {
+        program: String,
+        args: Vec<String>,
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+        #[serde(default)]
+        cwd: Option<String>,
+        /// Variables to take out of the inherited environment (for example a Hugging Face
+        /// token, so that a tool which could upload has nothing to upload with).
+        #[serde(default)]
+        env_remove: Vec<String>,
+    },
+    /// Fail with a clear message unless the previous step produced this file.
+    RequireFile { path: String, min_bytes: u64, what: String },
+    /// Delete intermediate files (inside the job's own folder only).
+    RemoveFiles { paths: Vec<String> },
+    /// Register a GGUF the job produced as a llama.cpp model.
+    ImportGguf {
+        name: String,
+        path: String,
+        ctx: u32,
+        /// `fine-tuned` or `modified`.
+        label: String,
+        /// Kept with the model: base model, licence, method. The job's `result.json` is added.
+        #[serde(default)]
+        notes: Value,
+    },
+}
+
+pub fn jobs_root() -> PathBuf {
+    #[cfg(test)]
+    if let Some(root) = tests::TEST_ROOT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return root;
+    }
+    crate::paths::data_dir().join("lab").join("jobs")
+}
+
+pub fn job_dir(id: &str) -> PathBuf {
+    jobs_root().join(id)
+}
+
+pub fn log_path(id: &str) -> PathBuf {
+    job_dir(id).join("job.log")
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn clock() -> String {
+    let secs = (now_ms() / 1000) % 86_400;
+    format!("{:02}:{:02}:{:02}Z", secs / 3600, (secs / 60) % 60, secs % 60)
+}
+
+fn append_log(id: &str, line: &str) {
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log_path(id)) {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// The command-line program, which is what supervises a job. The desktop app is a different
+/// program (`Saraswati.exe`), so it looks in `bin` beneath itself.
+pub fn cli_binary() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "saraswati.exe" } else { "saraswati" };
+    if let Some(path) = std::env::var_os("SARASWATI_CLI").filter(|p| !p.is_empty()) {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut candidates = vec![dir.join("bin").join(name)];
+    // Exact, case-sensitive file name: `Saraswati.exe` is the app, `saraswati.exe` the tool.
+    if exe.file_name().and_then(|n| n.to_str()) == Some(name) {
+        candidates.push(exe.clone());
+    }
+    if let Some(project) = crate::settings::project_dir() {
+        candidates.push(project.join("target").join("release").join(name));
+    }
+    candidates.into_iter().find(|c| c.is_file())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SupervisorRecord {
+    pid: u32,
+    start_time: Option<u64>,
+}
+
+fn supervisor_record(id: &str) -> Option<SupervisorRecord> {
+    let text = std::fs::read_to_string(job_dir(id).join("supervisor.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn supervisor_alive(job: &Job) -> bool {
+    match supervisor_record(&job.id) {
+        Some(record) => crate::runtime::same_process_alive(record.pid, record.start_time),
+        None => false,
+    }
+}
+
+fn is_active(status: &str) -> bool {
+    matches!(status, "queued" | "running")
+}
+
+/// Brings stored statuses in line with reality: a job that says `running` but whose supervisor
+/// is gone (the PC restarted, or the process was stopped from outside) becomes `interrupted`.
+pub fn refresh(store: &Store) -> Result<()> {
+    for mut job in store.list_jobs()? {
+        if !is_active(&job.status) {
+            continue;
+        }
+        // A job is `queued` for a moment between being created and its supervisor starting.
+        let young = now_ms() - job.created_at < 30_000;
+        if supervisor_alive(&job) || (job.status == "queued" && young) {
+            continue;
+        }
+        // Read once more: the supervisor may have finished between the two looks.
+        let latest = store.get_job(&job.id)?;
+        if !is_active(&latest.status) {
+            continue;
+        }
+        job = latest;
+        job.status = "interrupted".into();
+        job.finished_at = Some(now_ms());
+        let mut result = job.result.take().unwrap_or_else(|| json!({}));
+        result["error"] = json!(
+            "the job's process is gone: the PC restarted or the process was stopped from outside. Start it again."
+        );
+        job.result = Some(result);
+        store.update_job(&job)?;
+        append_log(&job.id, &format!("[{}] == interrupted: the supervising process is gone", clock()));
+    }
+    Ok(())
+}
+
+pub fn list(store: &Store) -> Result<Vec<Job>> {
+    refresh(store)?;
+    Ok(store.list_jobs()?)
+}
+
+pub fn get(store: &Store, id: &str) -> Result<Job> {
+    refresh(store)?;
+    Ok(store.get_job(id)?)
+}
+
+/// The job that currently owns the GPU, if any.
+pub fn running(store: &Store) -> Result<Option<Job>> {
+    Ok(list(store)?.into_iter().find(|job| is_active(&job.status)))
+}
+
+/// Creates a job and starts its supervisor. One job at a time: the GPU is not shared.
+pub fn start(store: &Store, kind: &str, config: &Value, plan: &[Step]) -> Result<Job> {
+    if let Some(active) = running(store)? {
+        return Err(JobError::Other(format!(
+            "a {} job is already running ({}). Wait for it or cancel it first.",
+            active.kind, active.id
+        )));
+    }
+    let cli = cli_binary().ok_or_else(|| {
+        JobError::Other("the `saraswati` command-line program was not found; it runs Lab jobs".into())
+    })?;
+    let mut job = store.create_job(kind, config)?;
+    let dir = job_dir(&job.id);
+    std::fs::create_dir_all(&dir).map_err(other)?;
+    std::fs::write(dir.join("plan.json"), serde_json::to_vec_pretty(plan).map_err(other)?).map_err(other)?;
+    let log_file = log_path(&job.id);
+    job.log_path = Some(log_file.display().to_string());
+    append_log(&job.id, &format!("[{}] == job {} ({kind}), {} steps", clock(), job.id, plan.len()));
+
+    crate::runtime::keep_std_handles_private();
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_file).map_err(other)?;
+    let log_err = log.try_clone().map_err(other)?;
+    let mut command = std::process::Command::new(&cli);
+    command
+        .args(["lab", "supervise", &job.id])
+        .stdin(std::process::Stdio::null())
+        .stdout(log)
+        .stderr(log_err);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, as for the runtimes.
+        command.creation_flags(0x0800_0000 | 0x0000_0200);
+    }
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            job.status = "failed".into();
+            job.finished_at = Some(now_ms());
+            job.result = Some(json!({ "error": format!("could not start the supervisor: {e}") }));
+            store.update_job(&job)?;
+            return Err(JobError::Other(format!("could not start {}: {e}", cli.display())));
+        }
+    };
+    let pid = child.id();
+    let record = SupervisorRecord { pid, start_time: crate::runtime::process_start_time(pid) };
+    std::fs::write(dir.join("supervisor.json"), serde_json::to_vec(&record).map_err(other)?)
+        .map_err(other)?;
+    drop(child); // not waited on: it outlives this process
+    job.pid = Some(pid);
+    job.status = "running".into();
+    job.started_at = Some(now_ms());
+    store.update_job(&job)?;
+    Ok(job)
+}
+
+/// Stops a running job: its supervisor and everything the supervisor started.
+pub fn cancel(store: &Store, id: &str) -> Result<Job> {
+    let mut job = get(store, id)?;
+    if !is_active(&job.status) {
+        return Ok(job);
+    }
+    if let Some(record) = supervisor_record(id)
+        && crate::runtime::same_process_alive(record.pid, record.start_time)
+    {
+        crate::runtime::kill_tree(record.pid);
+    }
+    job.status = "cancelled".into();
+    job.finished_at = Some(now_ms());
+    store.update_job(&job)?;
+    append_log(id, &format!("[{}] == cancelled", clock()));
+    Ok(job)
+}
+
+/// A piece of a job's log, for streaming: pass the returned `next_offset` back in.
+#[derive(Debug, Clone, Serialize)]
+pub struct LogChunk {
+    pub text: String,
+    pub next_offset: u64,
+    pub size: u64,
+}
+
+pub fn read_log(id: &str, offset: u64, max_bytes: u64) -> Result<LogChunk> {
+    let path = log_path(id);
+    let Ok(mut file) = std::fs::File::open(&path) else {
+        return Ok(LogChunk { text: String::new(), next_offset: 0, size: 0 });
+    };
+    let size = file.metadata().map_err(other)?.len();
+    let start = offset.min(size);
+    file.seek(SeekFrom::Start(start)).map_err(other)?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes).read_to_end(&mut bytes).map_err(other)?;
+    // Hand out whole lines only, unless a single line is longer than the window.
+    let mut end = bytes.len();
+    if start + (end as u64) < size || !bytes.ends_with(b"\n") {
+        if let Some(position) = bytes.iter().rposition(|b| *b == b'\n') {
+            end = position + 1;
+        } else if start + (end as u64) >= size {
+            end = 0; // an unfinished line at the end of the file: wait for the rest
+        }
+    }
+    bytes.truncate(end);
+    Ok(LogChunk { text: String::from_utf8_lossy(&bytes).into_owned(), next_offset: start + end as u64, size })
+}
+
+/// The structured lines in a piece of log (`@@saraswati {"event":"loss","step":3,"loss":1.9}`).
+pub fn events(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|line| line.trim_start().strip_prefix(EVENT_PREFIX))
+        .filter_map(|json| serde_json::from_str(json.trim()).ok())
+        .collect()
+}
+
+// --- the supervisor ---------------------------------------------------------------------------
+
+fn load_plan(id: &str) -> Result<Vec<Step>> {
+    let text = std::fs::read_to_string(job_dir(id).join("plan.json")).map_err(other)?;
+    serde_json::from_str(&text).map_err(other)
+}
+
+fn set_progress(store: &Store, id: &str, index: usize, of: usize, step: &Step) -> Result<()> {
+    let mut job = store.get_job(id)?;
+    let mut result = job.result.take().unwrap_or_else(|| json!({}));
+    result["step"] = json!(step.name);
+    result["step_about"] = json!(step.about);
+    result["step_index"] = json!(index);
+    result["steps"] = json!(of);
+    job.result = Some(result);
+    store.update_job(&job)?;
+    Ok(())
+}
+
+/// What `<job>/result.json` holds, if a pipeline script wrote one.
+fn script_result(id: &str) -> Option<Value> {
+    let text = std::fs::read_to_string(job_dir(id).join("result.json")).ok()?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+}
+
+/// Runs a job's plan in this process. Called by `saraswati lab supervise`; returns the final status.
+pub async fn supervise(app: &Saraswati, id: &str) -> Result<String> {
+    let plan = load_plan(id)?;
+    let total = plan.len();
+    let mut carried: BTreeMap<String, String> = BTreeMap::new();
+    carried.insert("SARASWATI_JOB_ID".into(), id.to_string());
+    carried.insert("SARASWATI_JOB_DIR".into(), job_dir(id).display().to_string());
+    let mut failure: Option<String> = None;
+    let mut imported: Option<String> = None;
+
+    for (index, step) in plan.iter().enumerate() {
+        append_log(
+            id,
+            &format!("[{}] == step {}/{}: {} ({})", clock(), index + 1, total, step.name, step.about),
+        );
+        set_progress(&app.store, id, index + 1, total, step)?;
+        let outcome = run_step(app, id, step, &mut carried).await;
+        match outcome {
+            Ok(Some(model)) => imported = Some(model),
+            Ok(None) => {}
+            Err(message) => {
+                append_log(id, &format!("[{}] == step `{}` failed: {message}", clock(), step.name));
+                failure = Some(format!("step `{}` failed: {message}", step.name));
+                break;
+            }
+        }
+    }
+
+    let mut job = app.store.get_job(id)?;
+    if job.status == "cancelled" {
+        return Ok(job.status);
+    }
+    let mut result = job.result.take().unwrap_or_else(|| json!({}));
+    if let Some(details) = script_result(id) {
+        result["details"] = details;
+    }
+    if let Some(model) = imported {
+        result["model"] = json!(model);
+    }
+    job.status = match &failure {
+        Some(message) => {
+            result["error"] = json!(message);
+            "failed".into()
+        }
+        None => "succeeded".into(),
+    };
+    job.result = Some(result);
+    job.finished_at = Some(now_ms());
+    app.store.update_job(&job)?;
+    append_log(id, &format!("[{}] == {}", clock(), job.status));
+    Ok(job.status)
+}
+
+/// Runs one step. `Ok(Some(name))` when the step registered a model.
+async fn run_step(
+    app: &Saraswati,
+    id: &str,
+    step: &Step,
+    carried: &mut BTreeMap<String, String>,
+) -> std::result::Result<Option<String>, String> {
+    match &step.action {
+        StepAction::ExclusiveGpu { min_free_mib, reserve_mib } => {
+            let unloaded = app.unload_all().await;
+            if !unloaded.is_empty() {
+                append_log(id, &format!("unloaded chat models: {}", unloaded.join(", ")));
+            }
+            let (free, total) = settled_gpu_memory().await?;
+            if free < *min_free_mib {
+                return Err(format!(
+                    "{free} MiB of GPU memory is free after unloading Saraswati's models and this job needs {min_free_mib} MiB. \
+                     Another program is using the GPU; close it and try again (Saraswati does not stop programs it did not start)."
+                ));
+            }
+            let cap = free.saturating_sub(*reserve_mib);
+            let fraction = (cap as f64 / total.max(1) as f64).clamp(0.05, 0.97);
+            append_log(
+                id,
+                &format!(
+                    "GPU: {free} of {total} MiB free; this job may use up to {cap} MiB ({:.0}% of the card), leaving {reserve_mib} MiB for the desktop",
+                    fraction * 100.0
+                ),
+            );
+            carried.insert("SARASWATI_GPU_CAP_MIB".into(), cap.to_string());
+            carried.insert("SARASWATI_GPU_FRACTION".into(), format!("{fraction:.4}"));
+            Ok(None)
+        }
+        StepAction::Command { program, args, env, cwd, env_remove } => {
+            let log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path(id))
+                .map_err(|e| e.to_string())?;
+            let log_err = log.try_clone().map_err(|e| e.to_string())?;
+            let mut command = tokio::process::Command::new(program);
+            command.args(args).stdin(std::process::Stdio::null()).stdout(log).stderr(log_err);
+            for name in env_remove {
+                command.env_remove(name);
+            }
+            command.envs(carried.iter()).envs(env.iter());
+            if let Some(dir) = cwd {
+                command.current_dir(dir);
+            }
+            #[cfg(windows)]
+            command.creation_flags(0x0800_0000);
+            let status = command.status().await.map_err(|e| format!("could not start `{program}`: {e}"))?;
+            if status.success() {
+                Ok(None)
+            } else {
+                Err(format!(
+                    "`{}` ended with {}; the lines above in the log say why",
+                    Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or(program),
+                    status.code().map(|c| format!("exit code {c}")).unwrap_or_else(|| "a signal".into())
+                ))
+            }
+        }
+        StepAction::RequireFile { path, min_bytes, what } => match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() && meta.len() >= *min_bytes => {
+                append_log(id, &format!("{what}: {path} ({:.2} GB)", meta.len() as f64 / 1e9));
+                Ok(None)
+            }
+            Ok(meta) => Err(format!("{what} at {path} is only {} bytes", meta.len())),
+            Err(_) => Err(format!("{what} was not produced (expected {path})")),
+        },
+        StepAction::RemoveFiles { paths } => {
+            let root = job_dir(id);
+            for path in paths {
+                let path = PathBuf::from(path);
+                // Intermediates only: never anything outside this job's own folder.
+                if path.starts_with(&root) {
+                    let removed = if path.is_dir() {
+                        std::fs::remove_dir_all(&path)
+                    } else {
+                        std::fs::remove_file(&path)
+                    };
+                    if removed.is_ok() {
+                        append_log(id, &format!("removed {}", path.display()));
+                    }
+                }
+            }
+            Ok(None)
+        }
+        StepAction::ImportGguf { name, path, ctx, label, notes } => {
+            let registration = GgufRegistration {
+                name: name.clone(),
+                path: PathBuf::from(path),
+                provider: "llamacpp".into(),
+                ctx: *ctx,
+                label: Some(label.clone()),
+                origin: Some(format!("lab:{id}")),
+                ..Default::default()
+            };
+            let mut saved = app.register_gguf(registration).await.map_err(|e| e.to_string())?;
+            let mut all = saved.notes.take().unwrap_or_else(|| json!({}));
+            let mut lab = notes.clone();
+            if !lab.is_object() {
+                lab = json!({});
+            }
+            lab["job"] = json!(id);
+            if let Some(details) = script_result(id) {
+                lab["result"] = details;
+            }
+            all["lab"] = lab;
+            saved.notes = Some(all);
+            app.store.upsert_model(&saved).map_err(|e| e.to_string())?;
+            append_log(id, &format!("added to models as `{name}` ({label})"));
+            Ok(Some(name.clone()))
+        }
+    }
+}
+
+/// Free and total memory of the largest NVIDIA card in MiB, once the figure has stopped moving
+/// (memory is returned a moment after a model is unloaded).
+async fn settled_gpu_memory() -> std::result::Result<(u64, u64), String> {
+    let mut last: Option<(u64, u64)> = None;
+    for _ in 0..12 {
+        let reading = tokio::task::spawn_blocking(|| {
+            let (gpus, _) = crate::probe::gpu_snapshot();
+            gpus.iter()
+                .filter(|g| g.source == "nvml")
+                .max_by_key(|g| g.vram_total_bytes.unwrap_or(0))
+                .and_then(|g| Some((g.vram_free_bytes? / 1_048_576, g.vram_total_bytes? / 1_048_576)))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(reading) = reading else {
+            return Err("no NVIDIA GPU was found; the Lab needs one".into());
+        };
+        if let Some(previous) = last
+            && previous.0.abs_diff(reading.0) < 64
+        {
+            return Ok(reading);
+        }
+        last = Some(reading);
+        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+    }
+    last.ok_or_else(|| "could not read GPU memory".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where jobs live during a test (instead of the real data folder).
+    pub(super) static TEST_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    /// The tests share that one folder setting, so they take turns.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn with_data_dir<T>(run: impl FnOnce() -> T) -> T {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("saraswati-jobs-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        *TEST_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
+        let out = run();
+        *TEST_ROOT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let _ = std::fs::remove_dir_all(&dir);
+        out
+    }
+
+    fn shell(script: &str) -> StepAction {
+        let (program, args) = if cfg!(windows) {
+            ("cmd".to_string(), vec!["/C".to_string(), script.to_string()])
+        } else {
+            ("sh".to_string(), vec!["-c".to_string(), script.to_string()])
+        };
+        StepAction::Command { program, args, env: BTreeMap::new(), cwd: None, env_remove: Vec::new() }
+    }
+
+    fn step(name: &str, action: StepAction) -> Step {
+        Step { name: name.into(), about: format!("test step {name}"), action }
+    }
+
+    /// Creates a job the way `start` does, without starting a supervisor process.
+    fn planted(app: &Saraswati, plan: &[Step]) -> Job {
+        let mut job = app.store.create_job("test", &json!({})).unwrap();
+        let dir = job_dir(&job.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plan.json"), serde_json::to_vec(plan).unwrap()).unwrap();
+        job.status = "running".into();
+        job.started_at = Some(now_ms());
+        app.store.update_job(&job).unwrap();
+        job
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    #[test]
+    fn a_plan_runs_in_order_and_records_its_result() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            // The event line comes from a file: quoting JSON through `cmd /C echo` mangles it.
+            let event_file = jobs_root().join("event.txt");
+            std::fs::write(
+                &event_file,
+                format!("{EVENT_PREFIX}{{\"event\":\"loss\",\"step\":1,\"loss\":2.5}}\n"),
+            )
+            .unwrap();
+            let show = if cfg!(windows) { "type" } else { "cat" };
+            let plan = vec![
+                step("one", shell("echo first-line")),
+                step("two", shell(&format!("{show} {}", event_file.display()))),
+            ];
+            let job = planted(&app, &plan);
+            std::fs::write(job_dir(&job.id).join("result.json"), r#"{"habit_rate":1.0}"#).unwrap();
+            let status = runtime().block_on(supervise(&app, &job.id)).unwrap();
+            assert_eq!(status, "succeeded");
+            let stored = app.store.get_job(&job.id).unwrap();
+            assert_eq!(stored.status, "succeeded");
+            let result = stored.result.unwrap();
+            assert_eq!(result["steps"], 2);
+            assert_eq!(result["details"]["habit_rate"], 1.0);
+            let log = read_log(&job.id, 0, 1 << 20).unwrap();
+            let first = log.text.find("first-line").unwrap();
+            let second = log.text.find("step 2/2").unwrap();
+            assert!(first < second, "{}", log.text);
+            let found = events(&log.text);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0]["loss"], 2.5);
+        });
+    }
+
+    #[test]
+    fn a_failing_step_stops_the_job_and_names_itself() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let plan = vec![
+                step("fine", shell("echo ok")),
+                step("broken", shell("exit 3")),
+                step("never", shell("echo should-not-run")),
+            ];
+            let job = planted(&app, &plan);
+            let status = runtime().block_on(supervise(&app, &job.id)).unwrap();
+            assert_eq!(status, "failed");
+            let stored = app.store.get_job(&job.id).unwrap();
+            let error = stored.result.unwrap()["error"].as_str().unwrap().to_string();
+            assert!(error.contains("`broken`") && error.contains("exit code 3"), "{error}");
+            assert!(!read_log(&job.id, 0, 1 << 20).unwrap().text.contains("should-not-run"));
+        });
+    }
+
+    #[test]
+    fn a_missing_output_fails_with_a_clear_message() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let missing = job_dir("x").join("nothing.gguf").display().to_string();
+            let plan = vec![step(
+                "check",
+                StepAction::RequireFile { path: missing, min_bytes: 1, what: "the converted model".into() },
+            )];
+            let job = planted(&app, &plan);
+            assert_eq!(runtime().block_on(supervise(&app, &job.id)).unwrap(), "failed");
+            let error = app.store.get_job(&job.id).unwrap().result.unwrap()["error"].to_string();
+            assert!(error.contains("the converted model was not produced"), "{error}");
+        });
+    }
+
+    #[test]
+    fn a_running_job_whose_supervisor_is_gone_becomes_interrupted() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let job = planted(&app, &[step("one", shell("echo hi"))]);
+            // No supervisor.json at all, and one that names a process id nothing has.
+            refresh(&app.store).unwrap();
+            assert_eq!(app.store.get_job(&job.id).unwrap().status, "interrupted");
+
+            let second = planted(&app, &[step("one", shell("echo hi"))]);
+            let record = SupervisorRecord { pid: u32::MAX - 7, start_time: Some(1) };
+            std::fs::write(job_dir(&second.id).join("supervisor.json"), serde_json::to_vec(&record).unwrap())
+                .unwrap();
+            assert!(running(&app.store).unwrap().is_none());
+            let stored = app.store.get_job(&second.id).unwrap();
+            assert_eq!(stored.status, "interrupted");
+            assert!(stored.finished_at.is_some());
+        });
+    }
+
+    #[test]
+    fn a_live_supervisor_keeps_the_job_running_and_cancel_ends_it() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let job = planted(&app, &[step("one", shell("echo hi"))]);
+            // Stand-in supervisor: a process that just waits.
+            let mut sleeper = if cfg!(windows) {
+                std::process::Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1 >NUL"]).spawn().unwrap()
+            } else {
+                std::process::Command::new("sleep").arg("30").spawn().unwrap()
+            };
+            let record = SupervisorRecord {
+                pid: sleeper.id(),
+                start_time: crate::runtime::process_start_time(sleeper.id()),
+            };
+            std::fs::write(job_dir(&job.id).join("supervisor.json"), serde_json::to_vec(&record).unwrap())
+                .unwrap();
+            assert_eq!(running(&app.store).unwrap().map(|j| j.id), Some(job.id.clone()));
+            // A second job is refused while this one holds the GPU.
+            let refused = start(&app.store, "test", &json!({}), &[]).unwrap_err().to_string();
+            assert!(refused.contains("already running"), "{refused}");
+
+            let cancelled = cancel(&app.store, &job.id).unwrap();
+            assert_eq!(cancelled.status, "cancelled");
+            let _ = sleeper.wait();
+            assert!(!crate::runtime::same_process_alive(record.pid, record.start_time));
+            assert!(running(&app.store).unwrap().is_none());
+        });
+    }
+
+    #[test]
+    fn the_log_is_handed_out_in_whole_lines() {
+        with_data_dir(|| {
+            let id = "log-test";
+            std::fs::create_dir_all(job_dir(id)).unwrap();
+            std::fs::write(log_path(id), "one\ntwo\nthr").unwrap();
+            let first = read_log(id, 0, 1 << 20).unwrap();
+            assert_eq!(first.text, "one\ntwo\n");
+            assert_eq!(first.next_offset, 8);
+            let again = read_log(id, first.next_offset, 1 << 20).unwrap();
+            assert_eq!(again.text, "");
+            std::fs::write(log_path(id), "one\ntwo\nthree\n").unwrap();
+            let rest = read_log(id, first.next_offset, 1 << 20).unwrap();
+            assert_eq!(rest.text, "three\n");
+            // A small window still ends on a line break.
+            assert_eq!(read_log(id, 0, 6).unwrap().text, "one\n");
+            assert_eq!(read_log("no-such-job", 0, 100).unwrap().size, 0);
+        });
+    }
+
+    #[test]
+    fn intermediates_are_only_removed_inside_the_job_folder() {
+        with_data_dir(|| {
+            let app = Saraswati::with_store(Store::in_memory().unwrap());
+            let outside = std::env::temp_dir().join(format!("saraswati-keep-{}.txt", uuid::Uuid::new_v4()));
+            std::fs::write(&outside, "keep").unwrap();
+            let job = planted(&app, &[]);
+            let inside = job_dir(&job.id).join("big.gguf");
+            std::fs::write(&inside, "x").unwrap();
+            let plan = vec![step(
+                "tidy",
+                StepAction::RemoveFiles {
+                    paths: vec![inside.display().to_string(), outside.display().to_string()],
+                },
+            )];
+            std::fs::write(job_dir(&job.id).join("plan.json"), serde_json::to_vec(&plan).unwrap()).unwrap();
+            assert_eq!(runtime().block_on(supervise(&app, &job.id)).unwrap(), "succeeded");
+            assert!(!inside.exists());
+            assert!(outside.exists());
+            let _ = std::fs::remove_file(outside);
+        });
+    }
+}

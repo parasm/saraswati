@@ -351,9 +351,35 @@ impl Saraswati {
         }
     }
 
+    /// Unloads every chat model Saraswati's runtimes hold, and returns what was unloaded.
+    /// Only Saraswati's own runtimes are touched, never another program's use of the GPU.
+    pub async fn unload_all(&self) -> Vec<String> {
+        let mut unloaded = Vec::new();
+        for provider in self.providers().unwrap_or_default() {
+            if let Ok(models) = provider.loaded().await {
+                for model in models {
+                    if provider.unload(&model.name).await.is_ok() {
+                        unloaded.push(model.name);
+                    }
+                }
+            }
+        }
+        if crate::runtime::stop("llamacpp", "llama-server") {
+            unloaded.push("llama-server".into());
+        }
+        unloaded
+    }
+
     /// Makes sure the runtime for `resolved` is up and holds the GPU alone: one model at a time.
     /// Managed runtimes are started on demand; a llama-server model is (re)started with its own flags.
     pub async fn prepare_model(&self, resolved: &ResolvedModel) -> Result<()> {
+        // A Lab job holds the GPU by itself; loading a chat model beside it would make both fail.
+        if let Ok(Some(job)) = crate::jobs::running(&self.store) {
+            return Err(AppError::Other(format!(
+                "a Lab job ({}) is using the GPU. Wait for it to finish, or cancel it in the Lab, then ask again.",
+                job.kind
+            )));
+        }
         let configs = self.settings.providers()?;
         let Some(config) = configs.iter().find(|c| c.name == resolved.provider.name()) else { return Ok(()) };
         if !config.managed {
