@@ -46,7 +46,10 @@ export function Composer(props: {
       setImages(saved?.images ?? []);
       previous.current = props.conversationId;
     }
-    area.current?.focus();
+    // Take the focus when nothing else has it (a fresh page), but never from the search box or
+    // a menu that was just focused on purpose.
+    const active = document.activeElement;
+    if (!active || active === document.body) area.current?.focus();
     // Only the conversation switch matters here; text and images are read as they are then.
   }, [props.conversationId]);
 

@@ -1332,3 +1332,28 @@
   font-size: var(--t-ui);
   font-style: italic;
 }
+
+/* The copy and edit actions under a message sit in the gap below it instead of widening it. */
+.msg-user .msg-actions {
+  margin-bottom: -1.5rem;
+}
+
+.jump {
+  width: 2.125rem;
+  min-height: 2.125rem;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+/* It floats over the end of the thread rather than adding to its height. */
+.jump {
+  display: flex;
+  margin-top: -2.125rem;
+  z-index: 2;
+}
+
+/* Table cells wrap between words; a table that is still too wide scrolls inside its box. */
+.md table {
+  overflow-wrap: break-word;
+  word-break: normal;
+}

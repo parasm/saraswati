@@ -224,12 +224,14 @@ function InstalledCard({ model, loaded, bench }: { model: InstalledModel; loaded
             <>
               <div className="row">
                 <span className="spinner" />
-                <span>Benchmarking: {bench.step}</span>
+                <span>Benchmarking: {bench.step.replace(`${model.name}: `, '')}</span>
               </div>
               <div className="progress progress-indeterminate">
                 <span />
               </div>
-              <span className="hint">This loads the model and takes a few minutes. You can leave this screen.</span>
+              <span className="hint">
+                This loads the model and measures it; a large model takes a few minutes. You can leave this screen.
+              </span>
             </>
           )}
           {bench.state === 'done' && (

@@ -189,6 +189,7 @@ function Shell() {
         if (target) {
           event.preventDefault();
           navigate(target.screen);
+          if (target.screen === 'chat') requestFocus('composer');
         }
         return;
       }
@@ -230,6 +231,7 @@ function Shell() {
             onClick={(event) => {
               event.preventDefault();
               navigate(item.screen);
+              if (item.screen === 'chat') requestFocus('composer');
             }}
           >
             {item.icon}

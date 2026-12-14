@@ -590,7 +590,14 @@ async function runTurn(id: string, request: TurnRequest): Promise<void> {
   const think = chatStore.get().think[id];
   const current = conv(id).conversation;
 
-  // Deltas arrive faster than the screen repaints: collect them and apply once per frame.
+  // How many of this conversation's messages from the user the server already holds (for an
+  // edit: those before the edited one). If that has not grown after a failure, the new message
+  // never arrived and "Try again" must send it again.
+  const usersBefore = conv(id).messages.filter(
+    (m) => m.role === 'user' && m.id && (request.edit_seq == null || (m.seq ?? 0) < request.edit_seq),
+  ).length;
+
+  // Deltas arrive faster than the screen needs repainting: collect them and apply about 25 times a second.
   let pendingThinking = '';
   let pendingContent = '';
   let frame = 0;
@@ -662,15 +669,17 @@ async function runTurn(id: string, request: TurnRequest): Promise<void> {
     }
   } finally {
     controllers.delete(id);
+    // Deleted while it was running: there is nothing left to tidy up.
+    if (!chatStore.get().convs[id]) return;
     const failed = conv(id).error;
     updateConv(id, (c) => ({ ...c, running: false, stopping: false, awaitingToken: false, startedAt: null }));
     // Replace the streamed view with the stored one (sequence numbers, final statistics).
     await loadConversation(id, true);
     if (failed && !request.regenerate) {
-      // Was the message stored before the failure? If not, "Try again" has to send it again.
       const stored = conv(id).messages;
-      const lastUser = stored.filter((m) => m.role === 'user').pop();
-      if (lastUser?.content !== request.text) {
+      const users = stored.filter((m) => m.role === 'user' && m.id);
+      const arrived = users.length > usersBefore && users[users.length - 1]?.content === request.text;
+      if (!arrived) {
         const editIndex = request.edit_seq == null ? -1 : stored.findIndex((m) => m.seq === request.edit_seq);
         const resend: TurnRequest = { text: request.text, images: request.images };
         if (editIndex !== -1) resend.edit_seq = request.edit_seq;

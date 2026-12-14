@@ -9,6 +9,7 @@ pub mod bench;
 pub mod bench_agent;
 pub mod catalog;
 pub mod direct;
+pub mod hf;
 pub mod mcp;
 pub mod paths;
 pub mod permissions;

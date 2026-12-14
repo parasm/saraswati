@@ -116,6 +116,10 @@ pub enum AgentEvent {
     Reply {
         message_id: String,
         stats: ChatStats,
+        tokens_per_sec: Option<f64>,
+        /// Prompt plus reply tokens of this request, and the window they had to fit in.
+        context_used: u64,
+        context_limit: u32,
     },
     Error {
         message: String,
@@ -574,7 +578,14 @@ pub async fn run_turn(
             stats: Some(stats_json),
             ..Default::default()
         })?;
-        emit.send(AgentEvent::Reply { message_id: stored.id.clone(), stats: stats.clone() }).await;
+        emit.send(AgentEvent::Reply {
+            message_id: stored.id.clone(),
+            tokens_per_sec: stats.tokens_per_sec(),
+            context_used: summary.context_used,
+            context_limit: num_ctx,
+            stats: stats.clone(),
+        })
+        .await;
         summary.last_stats = Some(stats);
 
         if calls.is_empty() {
@@ -819,8 +830,17 @@ async fn handle_call(
     .await;
 
     if needs_approval {
-        let waiting = app.approvals.register(&call.id);
         let timeout = Duration::from_secs(policy.approval_timeout_secs.max(1));
+        let now = crate::paths::now_ms();
+        let waiting = app.approvals.register(crate::app::PendingApproval {
+            call_id: call.id.clone(),
+            conversation_id: conversation_id.to_string(),
+            tool: call.name.clone(),
+            arguments: arguments.clone(),
+            reason: verdict.reason.clone(),
+            requested_at: now,
+            expires_at: now + timeout.as_millis() as i64,
+        });
         let answer = tokio::select! {
             _ = cancel.cancelled() => None,
             answer = tokio::time::timeout(timeout, waiting) => Some(answer),
@@ -854,6 +874,7 @@ async fn handle_call(
             }
             None => {
                 app.store.audit(audit("ask", "denied", "user", &arguments, Some("cancelled".into())))?;
+                emit.send(denied("cancelled", "user", "the turn was stopped before this was answered")).await;
                 return Ok(CallOutcome::Continue("Cancelled by the user.".into()));
             }
         }

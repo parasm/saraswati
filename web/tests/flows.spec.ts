@@ -487,5 +487,56 @@ test.describe('Saraswati everyday flows', () => {
     ).toHaveText('fine-tuned');
     await page.getByTestId('nav-machine').click();
     await expect(page.getByTestId('loaded-models').getByTestId('model-label')).toHaveText('fine-tuned', { timeout: 30_000 });
+    // A model list request may still be in flight; let it go without failing the test.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('tools that must ask every time offer no "always allow"; the program list can be edited', async ({ page, backend }) => {
+    // The server is gaining these two fields; until the test binary has them they are added here,
+    // so the screens are checked against the shape the server will send.
+    const mustAsk = ['run_command', 'write_file', 'open', 'web_fetch'];
+    await page.route('**/api/tools', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        tools: { name: string; always_allow_eligible?: boolean }[];
+        policy: { allowed_programs?: string[] };
+      };
+      for (const tool of body.tools) tool.always_allow_eligible = !mustAsk.includes(tool.name);
+      body.policy.allowed_programs = body.policy.allowed_programs ?? ['git'];
+      await route.fulfill({ response, json: body });
+    });
+    let saved: { allowed_programs?: string[]; read_roots?: string[] } | null = null;
+    await page.route('**/api/policy', async (route) => {
+      if (route.request().method() === 'PUT') saved = route.request().postDataJSON() as typeof saved;
+      await route.continue();
+    });
+
+    await openApp(page, backend);
+    await page.getByTestId('nav-tools').click();
+    const writeRow = page.locator('[data-testid="tool-row"][data-tool="write_file"]');
+    await expect(writeRow.getByTestId('always-allow-unavailable')).toBeVisible();
+    await expect(writeRow.getByTestId('always-allow')).toHaveCount(0);
+    // Read-only tools never had the switch.
+    await expect(page.locator('[data-testid="tool-row"][data-tool="read_file"]').getByTestId('always-allow')).toHaveCount(0);
+
+    const programs = page.getByTestId('allowed-programs');
+    await expect(programs).toBeVisible();
+    await programs.getByRole('textbox').fill('python-test');
+    await programs.getByRole('button', { name: 'Add' }).click();
+    await page.getByTestId('save-folders').click();
+    await expect.poll(() => saved?.allowed_programs ?? []).toContain('python-test');
+    expect(saved!.read_roots).toHaveLength(1);
+
+    // The approval card for such a tool has Allow and Deny only.
+    await newChat(page);
+    await send(page, 'Use the write_file tool to write the word hello to ask-test.txt (relative path ask-test.txt).');
+    const card = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
+    await expect(card).toHaveAttribute('data-state', 'waiting', { timeout: 120_000 });
+    await expect(card.getByTestId('tool-allow')).toBeVisible();
+    await expect(card.getByTestId('tool-always')).toHaveCount(0);
+    await expect(card.getByTestId('tool-always-unavailable')).toBeVisible();
+    await card.getByTestId('tool-deny').click();
+    await waitForReply(page);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 });

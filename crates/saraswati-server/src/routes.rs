@@ -94,6 +94,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/conversations/{id}/turn", post(turn))
         .route("/conversations/{id}/stop", post(stop_turn))
+        .route("/approvals", get(pending_approvals))
         .route("/approvals/{call_id}", post(approve))
         .route("/tools", get(tools))
         .route("/policy", put(set_policy))
@@ -102,6 +103,10 @@ pub fn router(state: AppState) -> Router {
         .route("/mcp", get(mcp_status).put(set_mcp))
         .route("/mcp/reload", post(mcp_reload))
         .route("/settings", get(get_settings).put(set_settings))
+        .route("/hf/search", get(hf_search))
+        .route("/hf/files", get(hf_files))
+        .route("/hf/pull", post(hf_pull))
+        .route("/hf/token", get(hf_token_status).put(hf_token_set).delete(hf_token_clear))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     let app = Router::new().route("/api/health", get(health)).nest("/api", api);
     let app = match &state.web_dir {
@@ -210,7 +215,18 @@ async fn status(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let app = &state.app;
     let mut providers = Vec::new();
     for config in app.settings.providers()? {
-        let health = Saraswati::build_provider(&config).health().await;
+        // A llama-server that Saraswati starts on demand is simply not there most of the time;
+        // asking it would only wait for the connection to fail.
+        let idle_llama = config.kind == "llamacpp"
+            && config.managed
+            && saraswati_core::runtime::managed_pid("llamacpp", "llama-server").is_none();
+        let health = if idle_llama {
+            Err(saraswati_core::providers::ProviderError::Other(
+                "not running (started when one of its models is used)".into(),
+            ))
+        } else {
+            Saraswati::build_provider(&config).health().await
+        };
         providers.push(json!({
             "name": config.name, "kind": config.kind, "url": config.url, "managed": config.managed,
             "reachable": health.is_ok(), "version": health.as_ref().ok(), "error": health.err().map(|e| e.to_string()),
@@ -301,13 +317,13 @@ async fn models(State(state): State<AppState>) -> ApiResult<Json<Value>> {
 
     let mut reachable = false;
     for provider in app.providers()? {
-        let Ok(list) = provider.list_models().await else { continue };
-        if provider.kind() == "ollama" {
-            reachable = true;
-        }
         if provider.kind() == "llamacpp" {
             // Its models are Saraswati's own registrations, listed below.
             continue;
+        }
+        let Ok(list) = provider.list_models().await else { continue };
+        if provider.kind() == "ollama" {
+            reachable = true;
         }
         for info in list {
             // Capabilities are asked once per model and remembered.
@@ -772,7 +788,11 @@ async fn get_conversation(State(state): State<AppState>, Path(id): Path<String>)
     let conversation = state.app.store.get_conversation(&id)?;
     let messages = state.app.store.list_messages(&id)?;
     let running = state.turns.lock().await.contains_key(&id);
-    Ok(Json(json!({ "conversation": conversation, "messages": messages, "running": running })))
+    let pending: Vec<_> =
+        state.app.approvals.pending().into_iter().filter(|p| p.conversation_id == id).collect();
+    Ok(Json(
+        json!({ "conversation": conversation, "messages": messages, "running": running, "pending_approvals": pending }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -928,6 +948,11 @@ struct ApprovalBody {
     allow: bool,
     #[serde(default)]
     always: bool,
+}
+
+/// The approval requests waiting right now (for a page that was reloaded mid-turn).
+async fn pending_approvals(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({ "pending": state.app.approvals.pending() }))
 }
 
 async fn approve(
@@ -1236,4 +1261,191 @@ async fn set_settings(
     let mut value = get_settings(State(state.clone())).await?.0;
     value["restart_needed"] = json!(restart_needed);
     Ok(Json(value))
+}
+
+// --- Hugging Face -----------------------------------------------------------------------------
+
+fn hf_error(error: saraswati_core::hf::HfError) -> ApiError {
+    use saraswati_core::hf::HfError;
+    let status = match &error {
+        HfError::NotFound(_) => StatusCode::NOT_FOUND,
+        HfError::NeedsToken(_) => StatusCode::FORBIDDEN,
+        HfError::Invalid(_) | HfError::Disk(_) => StatusCode::BAD_REQUEST,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    ApiError(status, error.to_string())
+}
+
+#[derive(Deserialize)]
+struct HfSearchQuery {
+    q: String,
+    limit: Option<usize>,
+}
+
+async fn hf_search(Query(query): Query<HfSearchQuery>) -> ApiResult<Json<Value>> {
+    if query.q.trim().is_empty() {
+        return Ok(Json(json!({ "models": [] })));
+    }
+    let client = saraswati_core::hf::HfClient::default();
+    let models = client.search(&query.q, query.limit.unwrap_or(20)).await.map_err(hf_error)?;
+    Ok(Json(json!({ "models": models, "token_set": client.has_token() })))
+}
+
+#[derive(Deserialize)]
+struct HfFilesQuery {
+    repo: String,
+}
+
+async fn hf_files(
+    State(state): State<AppState>,
+    Query(query): Query<HfFilesQuery>,
+) -> ApiResult<Json<Value>> {
+    let client = saraswati_core::hf::HfClient::default();
+    let model = client.model(&query.repo).await.map_err(hf_error)?;
+    let files = client.files(&query.repo).await.map_err(hf_error)?;
+    let budget = state.app.budget().await;
+    let folder = saraswati_core::hf::download_dir(&query.repo);
+    let rows: Vec<Value> = files
+        .iter()
+        .map(|file| {
+            let fit = catalog::fit_unknown(
+                file.size_bytes,
+                default_ctx(),
+                budget.vram_budget_gb,
+                budget.ram_available_gb,
+            );
+            let local = folder.join(file.path.rsplit('/').next().unwrap_or(&file.path));
+            json!({ "file": file, "fit": fit, "downloaded": local.is_file() })
+        })
+        .collect();
+    Ok(Json(json!({ "model": model, "files": rows, "budget": budget, "folder": folder })))
+}
+
+fn default_ctx() -> u32 {
+    saraswati_core::app::FALLBACK_NUM_CTX
+}
+
+#[derive(Deserialize)]
+struct HfPullBody {
+    repo: String,
+    file: String,
+    name: Option<String>,
+    ctx: Option<u32>,
+    #[serde(default = "default_hf_provider")]
+    provider: String,
+    n_cpu_moe: Option<u32>,
+    /// A vision projector file from the same repository, downloaded alongside.
+    mmproj: Option<String>,
+}
+
+fn default_hf_provider() -> String {
+    "llamacpp".into()
+}
+
+/// Downloads a GGUF file and registers it as a model, streaming progress. Closing the connection
+/// cancels the download; what was fetched is kept and the next attempt resumes.
+async fn hf_pull(State(state): State<AppState>, Json(body): Json<HfPullBody>) -> ApiResult<Response> {
+    if body.provider != "llamacpp" && body.provider != "ollama" {
+        return Err(ApiError::bad("provider must be llamacpp or ollama"));
+    }
+    let name = body.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+        let stem = body.file.rsplit('/').next().unwrap_or(&body.file);
+        stem.strip_suffix(".gguf")
+            .unwrap_or(stem)
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' })
+            .collect()
+    });
+    if !saraswati_core::app::valid_model_name(&name) {
+        return Err(ApiError::bad(
+            "the model name may contain letters, digits, dashes, underscores, dots and colons",
+        ));
+    }
+    let app = state.app.clone();
+    let (out_tx, out_rx) = mpsc::channel::<Value>(64);
+    let cancel = CancellationToken::new();
+    let guard = cancel.clone().drop_guard();
+    tokio::spawn(async move {
+        let client = saraswati_core::hf::HfClient::default();
+        let mut paths = Vec::new();
+        let mut failure: Option<Value> = None;
+        let wanted: Vec<String> = std::iter::once(body.file.clone()).chain(body.mmproj.clone()).collect();
+        for file in &wanted {
+            let (tx, mut rx) = mpsc::channel::<saraswati_core::hf::DownloadProgress>(64);
+            let forward = out_tx.clone();
+            let label = file.clone();
+            let relay = tokio::spawn(async move {
+                while let Some(p) = rx.recv().await {
+                    let event = json!({ "type": "progress", "file": label, "status": p.status, "completed": p.completed, "total": p.total, "bytes_per_sec": p.bytes_per_sec });
+                    if forward.send(event).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            let result = client.download(&body.repo, file, tx, cancel.clone()).await;
+            let _ = relay.await;
+            match result {
+                Ok(path) => paths.push(path),
+                Err(saraswati_core::hf::HfError::Cancelled) => {
+                    failure = Some(json!({ "type": "cancelled" }));
+                    break;
+                }
+                Err(e) => {
+                    failure = Some(json!({ "type": "error", "message": e.to_string() }));
+                    break;
+                }
+            }
+        }
+        let last = match failure {
+            Some(event) => event,
+            None => {
+                let registration = saraswati_core::app::GgufRegistration {
+                    name: name.clone(),
+                    path: paths[0].clone(),
+                    provider: body.provider.clone(),
+                    ctx: body.ctx.unwrap_or(saraswati_core::app::FALLBACK_NUM_CTX),
+                    origin: Some(format!("huggingface:{}/{}", body.repo, body.file)),
+                    n_cpu_moe: body.n_cpu_moe,
+                    mmproj: paths.get(1).cloned(),
+                    ..Default::default()
+                };
+                match app.register_gguf(registration).await {
+                    Ok(_) => json!({ "type": "done", "name": name, "path": paths[0] }),
+                    Err(e) => {
+                        json!({ "type": "error", "message": format!("downloaded, but could not register the model: {e}") })
+                    }
+                }
+            }
+        };
+        let _ = out_tx.send(last).await;
+    });
+    let stream = ReceiverStream::new(out_rx).map(move |value| {
+        let _keep = &guard;
+        value
+    });
+    Ok(sse(stream).into_response())
+}
+
+async fn hf_token_status() -> Json<Value> {
+    let from_env = std::env::var("HF_TOKEN").is_ok_and(|v| !v.trim().is_empty());
+    let set = saraswati_core::hf::token().is_some();
+    Json(
+        json!({ "set": set, "source": if from_env { Some("environment") } else if set { Some("file") } else { None } }),
+    )
+}
+
+#[derive(Deserialize)]
+struct HfTokenBody {
+    token: String,
+}
+
+async fn hf_token_set(Json(body): Json<HfTokenBody>) -> ApiResult<Json<Value>> {
+    saraswati_core::hf::save_token(&body.token).map_err(hf_error)?;
+    Ok(Json(json!({ "set": true, "source": "file" })))
+}
+
+async fn hf_token_clear() -> ApiResult<Json<Value>> {
+    saraswati_core::hf::clear_token().map_err(hf_error)?;
+    Ok(hf_token_status().await)
 }

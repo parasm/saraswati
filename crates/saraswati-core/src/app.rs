@@ -36,23 +36,37 @@ pub struct ApprovalDecision {
 
 /// Approval requests waiting for a person. The agent parks on a channel; the CLI prompt or the
 /// API route resolves it. Requests nobody answers time out to "deny" in the agent.
+/// What a waiting approval request is about, so any front end can show its card.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+pub struct PendingApproval {
+    pub call_id: String,
+    pub conversation_id: String,
+    pub tool: String,
+    pub arguments: serde_json::Value,
+    pub reason: String,
+    /// Milliseconds since the Unix epoch.
+    pub requested_at: i64,
+    /// When the request counts as "deny" if nobody answers.
+    pub expires_at: i64,
+}
+
 #[derive(Default)]
 pub struct ApprovalBroker {
-    pending: Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>,
+    pending: Mutex<HashMap<String, (oneshot::Sender<ApprovalDecision>, PendingApproval)>>,
 }
 
 impl ApprovalBroker {
-    pub fn register(&self, call_id: &str) -> oneshot::Receiver<ApprovalDecision> {
+    pub fn register(&self, details: PendingApproval) -> oneshot::Receiver<ApprovalDecision> {
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap_or_else(|p| p.into_inner()).insert(call_id.to_string(), tx);
+        self.pending.lock().unwrap_or_else(|p| p.into_inner()).insert(details.call_id.clone(), (tx, details));
         rx
     }
 
     /// Returns false when there is no such pending request (already answered or timed out).
     pub fn resolve(&self, call_id: &str, decision: ApprovalDecision) -> bool {
-        let sender = self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(call_id);
-        match sender {
-            Some(sender) => sender.send(decision).is_ok(),
+        let entry = self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(call_id);
+        match entry {
+            Some((sender, _)) => sender.send(decision).is_ok(),
             None => false,
         }
     }
@@ -63,6 +77,14 @@ impl ApprovalBroker {
 
     pub fn pending_ids(&self) -> Vec<String> {
         self.pending.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect()
+    }
+
+    /// The requests waiting right now, oldest first.
+    pub fn pending(&self) -> Vec<PendingApproval> {
+        let mut list: Vec<PendingApproval> =
+            self.pending.lock().unwrap_or_else(|p| p.into_inner()).values().map(|(_, d)| d.clone()).collect();
+        list.sort_by_key(|d| d.requested_at);
+        list
     }
 }
 
@@ -247,7 +269,17 @@ mod tests {
     #[tokio::test]
     async fn approvals_resolve_once() {
         let broker = ApprovalBroker::default();
-        let rx = broker.register("call-1");
+        let details = PendingApproval {
+            call_id: "call-1".into(),
+            conversation_id: "c".into(),
+            tool: "write_file".into(),
+            arguments: serde_json::json!({"path": "a.txt"}),
+            reason: "writes a file".into(),
+            requested_at: 1,
+            expires_at: 2,
+        };
+        let rx = broker.register(details.clone());
+        assert_eq!(broker.pending(), vec![details]);
         assert_eq!(broker.pending_ids(), ["call-1"]);
         assert!(broker.resolve("call-1", ApprovalDecision { allow: true, always: false }));
         assert!(rx.await.unwrap().allow);
@@ -406,5 +438,96 @@ impl Saraswati {
         }
         self.mcp.disconnect_all().await;
         self.connect_mcp().await
+    }
+}
+
+/// A GGUF file to register as a model.
+#[derive(Debug, Clone, Default)]
+pub struct GgufRegistration {
+    pub name: String,
+    pub path: std::path::PathBuf,
+    /// `llamacpp` runs the file in place with llama-server; `ollama` copies it into Ollama's store.
+    pub provider: String,
+    pub ctx: u32,
+    pub label: Option<String>,
+    pub origin: Option<String>,
+    pub n_cpu_moe: Option<u32>,
+    pub cpu_moe: bool,
+    pub kv_cache: Option<String>,
+    pub mmproj: Option<std::path::PathBuf>,
+}
+
+/// Model names become part of command lines and API paths, so they are kept simple.
+pub fn valid_model_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+}
+
+impl Saraswati {
+    /// Registers a local GGUF file as a model and returns its saved settings.
+    pub async fn register_gguf(&self, registration: GgufRegistration) -> Result<ModelSettings> {
+        let GgufRegistration {
+            name,
+            path,
+            provider,
+            ctx,
+            label,
+            origin,
+            n_cpu_moe,
+            cpu_moe,
+            kv_cache,
+            mmproj,
+        } = registration;
+        if !valid_model_name(&name) {
+            return Err(AppError::Other(
+                "a model name may contain letters, digits, dashes, underscores, dots and colons".into(),
+            ));
+        }
+        if !path.is_file() {
+            return Err(AppError::Other(format!("{} is not a file", path.display())));
+        }
+        let mut settings = ModelSettings {
+            name: name.clone(),
+            provider: provider.clone(),
+            num_ctx: Some(ctx),
+            label,
+            origin: Some(origin.unwrap_or_else(|| format!("imported:{}", path.display()))),
+            ..Default::default()
+        };
+        match provider.as_str() {
+            "ollama" => {
+                self.ensure_ollama().await?;
+                let config = self
+                    .settings
+                    .providers()?
+                    .into_iter()
+                    .find(|p| p.kind == "ollama")
+                    .ok_or_else(|| AppError::Other("no Ollama provider is configured".into()))?;
+                settings.provider = config.name.clone();
+                // Ollama does not quantize on import: the file is used as it is.
+                self.provider(&config.name)?.import_gguf(&name, &path, None).await?;
+            }
+            "llamacpp" => {
+                let spec = crate::runtime::LlamaServerSpec {
+                    model_path: path.clone(),
+                    alias: name.clone(),
+                    ctx,
+                    gpu_layers: None,
+                    n_cpu_moe,
+                    cpu_moe,
+                    kv_cache_type: kv_cache,
+                    mmproj,
+                    extra_args: Vec::new(),
+                };
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                settings.notes = Some(serde_json::json!({ "llama_server": spec, "size_bytes": size }));
+            }
+            other => {
+                return Err(AppError::Other(format!("unknown provider `{other}`: use ollama or llamacpp")));
+            }
+        }
+        self.store.upsert_model(&settings)?;
+        Ok(settings)
     }
 }

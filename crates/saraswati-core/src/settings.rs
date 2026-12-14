@@ -54,7 +54,7 @@ pub struct ServerSettings {
 pub struct UiSettings {
     pub theme: String,
     /// 1.0 is normal; larger for a TV across the room.
-    pub scale: f32,
+    pub scale: f64,
 }
 
 impl Default for UiSettings {

@@ -3,6 +3,7 @@
 
 mod admin;
 mod chat;
+mod hf;
 mod ops;
 
 use std::path::PathBuf;
@@ -73,6 +74,11 @@ enum Command {
         #[command(subcommand)]
         command: ops::ToolCommand,
     },
+    /// Hugging Face: search GGUF models, list their files, download and register one.
+    Hf {
+        #[command(subcommand)]
+        command: hf::HfCommand,
+    },
     /// MCP servers whose tools Saraswati can use.
     Mcp {
         #[command(subcommand)]
@@ -125,6 +131,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Bench(args) => ops::bench(Arc::new(Saraswati::open()?), args).await,
         Command::Serve(args) => ops::serve(Arc::new(Saraswati::open()?), args).await,
         Command::Mcp { command } => ops::mcp_command(Arc::new(Saraswati::open()?), command).await,
+        Command::Hf { command } => hf::run(Arc::new(Saraswati::open()?), command).await,
         Command::Tool { command } => ops::tool_command(Arc::new(Saraswati::open()?), command).await,
     }
 }

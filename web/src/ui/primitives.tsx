@@ -195,6 +195,7 @@ export function Popover(props: {
   const { open, anchor, onClose } = props;
   const ref = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' });
+  const autoFocused = useRef<HTMLElement | null>(null);
 
   const place = useCallback(() => {
     const target = anchor.current;
@@ -224,8 +225,16 @@ export function Popover(props: {
     if (!open) return;
     place();
     const pop = ref.current;
-    // Content that loads later changes the size: place again.
-    const observer = new ResizeObserver(place);
+    // Content that loads later changes the size: place again, and if the reader has not moved
+    // the focus since the menu opened, give it to the item that is now marked as the one to start on.
+    const observer = new ResizeObserver(() => {
+      place();
+      const preferred = pop?.querySelector<HTMLElement>('[data-autofocus]');
+      if (preferred && document.activeElement === autoFocused.current && preferred !== autoFocused.current) {
+        preferred.focus({ preventScroll: true });
+        autoFocused.current = preferred;
+      }
+    });
     if (pop) observer.observe(pop);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
@@ -243,6 +252,7 @@ export function Popover(props: {
     const pop = ref.current;
     const first = pop?.querySelector<HTMLElement>('[data-autofocus]') ?? pop?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus({ preventScroll: true });
+    autoFocused.current = first ?? null;
   }, [open, placed]);
 
   useEffect(() => {

@@ -139,7 +139,10 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
   const list = (
     <ConversationList
       activeId={id}
-      onOpen={(next) => navigate('chat', next)}
+      onOpen={(next) => {
+        navigate('chat', next);
+        requestFocus('composer');
+      }}
       onNew={() => {
         navigate('chat', null);
         setDrawer(false);
@@ -386,7 +389,9 @@ function ThreadBody(props: {
       {away && (
         <button
           type="button"
-          className="btn jump"
+          className="btn btn-icon jump"
+          aria-label="Jump to the latest message"
+          title="Jump to the latest message"
           onClick={() => {
             const el = scroller.current;
             if (el) {
@@ -395,8 +400,7 @@ function ThreadBody(props: {
             }
           }}
         >
-          <IconChevron small />
-          Latest
+          <IconChevron />
         </button>
       )}
     </div>

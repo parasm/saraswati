@@ -32,13 +32,13 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await shot('chat-empty');
 
   // --- chat: a finished exchange with tool cards ----------------------------------------------
-  const notes = path.join(backend.sandbox, 'notes.txt');
+  fs.writeFileSync(path.join(backend.outDir, 'notes.txt'), 'The lotus opens at dawn.\n');
   await send(
     page,
-    `Read the file ${notes} with the read_file tool, then use the write_file tool to save its text in upper case as shout.txt (relative path shout.txt).`,
+    'Read notes.txt with the read_file tool, then use the write_file tool to save its text in upper case as shout.txt (relative path shout.txt).',
   );
   const write = page.locator('[data-testid="tool-card"][data-tool="write_file"]').first();
-  await expect(write).toHaveAttribute('data-state', 'waiting', { timeout: 120_000 });
+  await expect(write).toHaveAttribute('data-state', 'waiting', { timeout: 60_000 });
   await shot('chat-approval');
   await write.getByTestId('tool-allow').click();
   await expect(write).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
@@ -48,11 +48,15 @@ test('screenshots of every screen', async ({ page, backend }) => {
     page,
     'Thank you. Now, without tools: give me a markdown table of three Indian classical instruments (name, family, one-line description), and a five-line Python function that converts a frequency in hertz to the nearest note name.',
   );
+  // Mid-reply: the thinking block open, or the answer arriving with its caret.
+  await expect(page.locator('[data-testid="assistant-message"][data-streaming="true"]')).toBeVisible({ timeout: 120_000 });
+  await page.screenshot({ path: path.join(OUT, 'chat-streaming.png') });
   await waitForReply(page);
   // Show the tool cards and the start of the formatted answer.
-  await page.getByTestId('tool-card').first().scrollIntoViewIfNeeded();
-  await page.getByTestId('thread').evaluate((el) => el.scrollBy(0, -90));
+  await page.getByTestId('thread').evaluate((el) => el.scrollTo(0, 0));
   await shot('chat');
+  await page.getByTestId('thread').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await shot('chat-answer');
 
   // --- menus and the shortcut list -------------------------------------------------------------
   await page.getByTestId('model-picker').click();
