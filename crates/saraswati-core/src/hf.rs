@@ -278,6 +278,15 @@ impl HfClient {
 
     /// The GGUF files of a repository with their sizes and SHA-256 ids, smallest first.
     pub async fn files(&self, repo: &str) -> Result<Vec<HfFile>> {
+        let mut files = self.all_files(repo).await?;
+        files.retain(|f| f.path.to_lowercase().ends_with(".gguf"));
+        Ok(files)
+    }
+
+    /// Every file of a repository (GGUF or not) with its size and SHA-256 id, smallest first.
+    /// Image and video models are spread over `.safetensors` and `.gguf` files in several
+    /// repositories, so the Studio needs the whole listing.
+    pub async fn all_files(&self, repo: &str) -> Result<Vec<HfFile>> {
         if !valid_repo(repo) {
             return Err(HfError::Invalid(format!("`{repo}` is not a repository id (owner/name)")));
         }
@@ -291,9 +300,6 @@ impl HfClient {
             .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("file"))
             .filter_map(|entry| {
                 let path = entry.get("path")?.as_str()?.to_string();
-                if !path.to_lowercase().ends_with(".gguf") {
-                    return None;
-                }
                 let lfs = entry.get("lfs");
                 Some(HfFile {
                     size_bytes: lfs
@@ -328,13 +334,32 @@ impl HfClient {
         if !valid_file(file) || !file.to_lowercase().ends_with(".gguf") {
             return Err(HfError::Invalid(format!("`{file}` is not a GGUF file name")));
         }
-        let listed = self.files(repo).await?;
+        self.download_into(repo, file, &download_dir(repo), progress, cancel).await
+    }
+
+    /// Downloads one file of any kind into `folder` (under its own file name), resuming a
+    /// partial download and checking the published SHA-256, exactly as `download` does.
+    pub async fn download_into(
+        &self,
+        repo: &str,
+        file: &str,
+        folder: &Path,
+        progress: mpsc::Sender<DownloadProgress>,
+        cancel: CancellationToken,
+    ) -> Result<PathBuf> {
+        if !valid_repo(repo) {
+            return Err(HfError::Invalid(format!("`{repo}` is not a repository id (owner/name)")));
+        }
+        if !valid_file(file) {
+            return Err(HfError::Invalid(format!("`{file}` is not a file name")));
+        }
+        let listed = self.all_files(repo).await?;
         let entry = listed
             .iter()
             .find(|f| f.path == file)
             .ok_or_else(|| HfError::NotFound(format!("{file} in {repo}")))?
             .clone();
-        let folder = download_dir(repo);
+        let folder = folder.to_path_buf();
         tokio::fs::create_dir_all(&folder).await?;
         let target = folder.join(file.rsplit('/').next().unwrap_or(file));
         let partial = PathBuf::from(format!("{}.part", target.display()));

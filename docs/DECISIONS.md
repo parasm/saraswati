@@ -480,3 +480,121 @@ Found afterwards by running a real job through the Lab screen (stand-in data had
 them): structured log lines arrive glued to a redrawn progress bar (now split on carriage
 returns, and written on their own line); a model tuned with thinking off answered inside its
 "thought" when chat asked with thinking on (Lab models are now registered with thinking off).
+
+## D-026: The Studio: pictures and clips with stable-diffusion.cpp (2026-12-14)
+
+- **Asked for by the owner**, in two messages: "add and download the latest image and video
+  generating models", then "it's also okay to have some models that are too big or will run
+  slow, just note that in the UI". Both change the brief: its 60 GB download budget and its
+  "not for this machine" list no longer bound what may be downloaded, as long as the UI says
+  what a model costs.
+- **Runtime: stable-diffusion.cpp's `sd-server`.** A native program with CUDA, like llama.cpp:
+  an unpacked archive, no Python, started as a child process and driven over HTTP on
+  127.0.0.1. It selects the model per request, has a job API with progress and cancel, and the
+  same program makes pictures and clips. Alternatives looked at: ComfyUI (a 2 GB portable
+  build with its own Python, one workflow file per model to keep in step; it is the only way
+  to run Ming-Image 0.2, which stable-diffusion.cpp does not support), and diffusers in a uv
+  environment (we would have had to write the server ourselves).
+- **Version.** The project publishes one release per commit and no stable versions, so the
+  tested build is pinned here: `master-1243-999f489` (2026-12-13),
+  `sd-master-999f489-bin-win-cuda12-x64.zip` (SHA-256 `5cf9a388...f4f918`) and
+  `cudart-sd-bin-win-cu12-x64.zip` (SHA-256 `fe203668...20f38d`), both equal to the digests
+  GitHub publishes for the release. Unpacked into `tools/sd.cpp`; the archives are kept in
+  `tools/_downloads/sd.cpp`. Its API was read from `examples/server/api.md` at that commit and
+  then checked against the running program.
+- **How it is run.** `sd-server --listen-ip 127.0.0.1 --listen-port 8282 --api-key-file
+  ~/.saraswati/run/sdcpp.key --offload-to-cpu --max-vram -1 --weight-residency-ttl 300`. A
+  fresh key every start, kept in a file so it is never on a command line. Weights wait in
+  system RAM and move to the card as needed (measured: no slower than keeping them on the
+  card, about 1 s a step either way for Z-Image), and 1 GiB of the card is left alone.
+- **One thing on the GPU at a time.** A generation is a row in SQLite, created only if no other
+  is unfinished. Its runner unloads the chat models first and refuses if one is still
+  answering. While it runs, chat (`prepare_model`) and Lab jobs (`jobs::start`) are refused
+  with the reason; a chat request stops an idle `sd-server`; "Unload all" and a Lab job's GPU
+  step stop it too. A generation whose runner has not written for a minute is marked
+  interrupted. The file of a result is served only with the token, by an id made here.
+- **Fit badges count what the idle runtime would give back.** After a picture, `sd-server` keeps
+  the model in system RAM for five minutes (9 GB after a Z-Image picture). A chat request stops
+  it, so that memory is added to the RAM "available" behind the fit badges; without this the
+  two 35B chat models read "won't fit" after every picture. Not while something is being made.
+- **Models** (files, sizes, gating and licence tags read from the Hugging Face API on
+  2026-12-14; every file was checked against its published SHA-256 after download):
+
+  | Model | Files (repository: file, GB) | Licence | Measured here |
+  |---|---|---|---|
+  | Z-Image Turbo, 2025-11 | `leejet/Z-Image-Turbo-GGUF`: `z_image_turbo-Q8_0.gguf` 6.58; `unsloth/Qwen3-4B-Instruct-2507-GGUF`: `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` 2.50; `Comfy-Org/z_image_turbo`: `split_files/vae/ae.safetensors` 0.34 | Apache-2.0 | 1024 x 1024, 9 steps: 11 s warm, 47 s from cold |
+  | FLUX.3 Image Klein, 2026-10 | `leejet/flux-3-image-klein-GGUF`: `flux3-image-klein-Q8_0.gguf` 6.15; `Qwen/Qwen3-VL-4B-Instruct-GGUF`: `Qwen3VL-4B-Instruct-Q4_K_M.gguf` 2.50; `Comfy-Org/flux2-klein-4B`: `split_files/vae/flux2-vae.safetensors` 0.34 | `flux-kommunity-license` (the publisher's own repository is gated) | 16 steps: 20 s warm, 46 s first; changing a picture: 39 s |
+  | FLUX.2 klein 4B, 2026-01 | `leejet/FLUX.2-klein-4B-GGUF`: `flux-2-klein-4b-Q8_0.gguf` 4.30; `unsloth/Qwen3-4B-GGUF`: `Qwen3-4B-Q4_K_M.gguf` 2.50; the same VAE as FLUX.3 | Apache-2.0 | 4 steps: 10 s warm, 22 s first; changing a picture: 14 s |
+  | FastWan 2.2 TI2V 5B, 2025-08 | `Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF`: `FastWan2.2-TI2V-5B-q8_0.gguf` 5.41; `city96/umt5-xxl-encoder-gguf`: `umt5-xxl-encoder-Q8_0.gguf` 6.04; `Comfy-Org/Wan_2.2_ComfyUI_Repackaged`: `split_files/vae/wan2.2_vae.safetensors` 1.41 | Apache-2.0 | 3 s at 832 x 480: 46 to 56 s; 5 s at 1280 x 704: 280 to 320 s, of which 245 to 275 s is the VAE turning the result into frames |
+  | LTX-2.5 distilled, 2026-07 | `unsloth/LTX-2.5-GGUF`: `distilled/ltx-2.5-22b-distilled-Q4_K_M.gguf` 13.58, `vae/ltx-2.5-video-vae-conv-bf16.safetensors` 1.45, and `text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors` 26.26, stored as a 9.08 GB `q4_K` file | `ltx-2.x-community-license-agreement` (free below 10 million dollars of yearly revenue; read in the licence text) | 5 s at 768 x 512: 66 s warm, 89 s from cold; 5 s at 1280 x 704: 174 s; 17 GB of system RAM held |
+
+- **Why these.** Z-Image Turbo is the strongest picture model with a plain open licence and
+  both runtimes support it. FLUX.3 Image Klein is the newest model that fits the card whole
+  and it also changes pictures; its licence is not open, which the UI says in words wherever
+  the model is chosen or downloaded. FLUX.2 klein 4B is the open-licence model that changes
+  pictures, and the quickest. Wan 2.2 is still the newest video family with open weights and
+  a plain open licence (newer Wan versions are not published as weights); FastWan is its
+  three-step version. LTX-2.5 is the newest video model that runs here, and at 720p it is
+  the faster of the two.
+- **LTX-2.5's text encoder is made here.** The 4-bit file is published only in a repository
+  that asks for a sign-in. So `studio pull` downloads the full 26 GB file from the open
+  repository, runs the runtime's own `sd-cli -M convert --type q4_K` (about 3.5 minutes), and
+  deletes the source. The settings for the distilled model (8 steps, no guidance, a fixed
+  noise schedule) are not in stable-diffusion.cpp's own guide, which covers the "dev" model;
+  they were taken from its issue 2220 and confirmed by the clips made here.
+- **Slow or large says so.** A model has an optional warning (LTX-2.5: what it holds in RAM
+  and what its download involves) and so has a size (FastWan at 720p: about 5 minutes).
+  Each model also states the time measured on this PC.
+- **Left out, and why.** Qwen-Image-2.1-Turbo (research-only licence, 14.5 GB, no clear gain
+  over FLUX.3 Klein here). Ming-Image 0.2 (needs ComfyUI). Ideogram 4.6 and MiniMax-H3 (too
+  large for 16 GB without heavy quantization; the research also reported a licence for H3
+  that excludes several countries, which was not read here). The Wan 2.2 14B pair (28 GB per
+  task for a modest gain). Sound: LTX-2.5 can make it, but stable-diffusion.cpp needs an
+  external ffmpeg to put sound into a file, and none is installed, so clips are silent and
+  the audio decoder is not downloaded.
+- **Downloads.** 38.1 GB for the four first models, 41.7 GB for LTX-2.5 (24.1 GB kept), 1.0 GB
+  for the runtime. With Qwen4 (D-027) that is about 118 GB downloaded and 99 GB kept, on top
+  of the 48 GB of chat models: well past the brief's 60 GB, at the owner's request.
+- **Not checked.** Clips are VP8 WebM without sound. They play in headless Chromium (the same
+  engine as the app's window); playback on the owner's phone was not seen, and an iPhone may
+  not play this format. The FLUX licence text itself was not read (its repository is gated);
+  the UI states only that it is not open and points to the terms.
+- **A side effect to know.** This session ran in an elevated shell (opened by the owner for
+  the firewall script), so the runtimes it started for tests were elevated too. They were
+  stopped at the end; a server started normally cannot stop an elevated one.
+
+## D-027: Qwen4 35B-A3B, the strongest model that runs here, with a warning (2026-12-14)
+
+- **Asked for by the owner:** "maybe I want the option of one pass of a very strong LLM", with
+  slowness or size acceptable if the UI notes it.
+- **Choice.** Qwen4-35B-A3B (Alibaba, published 2026-12-03, Apache-2.0, not gated), as
+  `unsloth/Qwen4-35B-A3B-GGUF` at `UD-Q4_K_XL`: `...-00001-of-00002.gguf` 24.72 GB (the model),
+  `...-00002-of-00002.gguf` 11.52 GB (a lookup table) and `mmproj-BF16.gguf` 0.90 GB (images).
+  `MODEL_PLAN.md` had ruled it out as "37 GB, does not fit". That was the download size; the
+  table is memory-mapped and read from the disk row by row, so what has to be held is the
+  24.7 GB model. The installed llama.cpp (b12977) runs it.
+- **Settings, measured on this PC** (thinking off, 32k context, desktop running):
+
+  | `--n-cpu-moe` | Draft head (`--spec-type draft-mtp`) | Tokens/s | Card used (of 16.3 GB) | RAM held by llama-server |
+  |---|---|---|---|---|
+  | 24 | on, plus `-ot per_layer_token_embd=CPU` | 29.8 first answer | 15.7 GB | 17.8 GB |
+  | 24 | off | 40.8 | 14.8 GB | 15.9 GB |
+  | 24 | on | 46.9 | 15.7 GB (0.4 GB free) | 17.6 GB |
+  | **26** | **off** | **37.6; 46.9 in `saraswati bench`** | **13.6 GB (2.5 GB free)** | **14.8 GB** |
+
+  The last row is what the catalog registers: `--n-cpu-moe 26 --load-mode mmap --lazy-mode on`.
+  The draft head is faster but takes the last of the card and another 1.7 GB of RAM.
+- **Benchmark** (`saraswati bench qwen4-35b-a3b`): 46.9 tokens/s, first token in 255 ms,
+  10/10 tool cases, 8/8 multi-step tasks in 76 s. It is not slow; it is large.
+- **The warning.** With the model loaded, Windows reported under 1 GB of RAM available (the
+  rest of what was free is file cache that is given back under pressure). So the catalog
+  entry carries a warning, shown on the Models screen next to the fit badge and on the
+  model's card once installed, and printed by `hf pull`: what it holds, how fast it writes,
+  and that with thinking on it can think for a long time first.
+- **How large models are handled in general.** A catalog entry can carry a warning, the other
+  files it needs (the later parts of a split model, a vision file), a download size that
+  differs from what is held in memory, and its llama-server flags. Downloading the file from
+  Hugging Face, in the app or with `hf pull`, fetches the rest and registers the model with
+  those flags; the flags come from the catalog only, never from a request.
+- **From the research, not re-checked here:** that it leads the open models small enough for
+  this PC on public rankings, and reports of very long thinking on hard problems.

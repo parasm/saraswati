@@ -1,7 +1,7 @@
 # Saraswati
 
 Local-LLM desktop app: probe the machine, run models (Ollama, llama.cpp), chat, tools behind a
-permission layer, and a Lab. The assignment is `BRIEF.md`. State lives in `docs/`:
+permission layer, a Lab, and a Studio (pictures and clips, stable-diffusion.cpp). The assignment is `BRIEF.md`. State lives in `docs/`:
 `PLAN.md` (checkboxes), `PROGRESS.md` (append-only log, "Resume here" at the top),
 `DECISIONS.md` (choices and sources).
 
@@ -20,7 +20,7 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - `bash` on PATH is the WSL launcher with no distro. Use Git Bash
   (`C:\Program Files\Git\bin\bash.exe`) or `scripts\accept.ps1`.
 - `python` on PATH is the Microsoft Store stub (0 bytes). Python comes from uv environments only.
-- User-level tools (node, uv, ollama, llama.cpp, llmfit) are unpacked in `tools/` (git-ignored);
+- User-level tools (node, uv, ollama, llama.cpp, sd.cpp, llmfit) are unpacked in `tools/` (git-ignored);
   `scripts/env.sh` puts them on PATH.
 - Sauron (`C:\Users\paras\sauron`, installed copy running) must not be edited or restarted.
 - PowerShell's execution policy is the Windows default (scripts blocked). The owner runs the
@@ -50,6 +50,12 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - Runtimes are unpacked archives in `tools/` started by `saraswati runtime start`; Saraswati only
   stops processes it started (PID files in `~/.saraswati/run`).
 - One model at a time: using a llama.cpp model unloads Ollama's, and the other way round.
+- Studio (`saraswati studio ...`, `studio.rs`, `web/src/studio`): `sd-server` from `tools/sd.cpp` on
+  127.0.0.1:8282, started on demand, key in `~/.saraswati/run/sdcpp.key`. Model files are in
+  `~/.saraswati/models/media/{diffusion_models,text_encoders,vae}`; results in `~/.saraswati/studio`.
+  A generation unloads chat models first and chat is refused until it ends; using chat stops
+  `sd-server`. Its releases are one per commit: the tested one is pinned in `docs/DECISIONS.md` D-026.
+- `scripts/accept.sh studio` makes a real picture and a real one-second clip (about 2 minutes).
 - Lab (`saraswati lab ...`, `lab/`, `jobs.rs`, `lab.rs`): a job runs under a detached
   `saraswati lab supervise` process, which keeps `target\release\saraswati.exe` locked until it
   ends. Don't rebuild during a job. Python lives only in `lab/*/.venv` (uv, pinned and locked);

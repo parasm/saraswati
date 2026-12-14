@@ -25,6 +25,7 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
                        │                             │
              tools/ollama (127.0.0.1:11434)   tools/llama.cpp llama-server (127.0.0.1:8181)
                        └──────────── RTX 5060 Ti 16 GB, one model at a time ───┘
+             tools/sd.cpp sd-server (127.0.0.1:8282): pictures and clips, takes the GPU in turn
 ```
 
 ## Pieces
@@ -102,11 +103,26 @@ While a job runs, chat refuses to load a model and says why. A job whose supervi
 (restart, or stopped from outside) is shown as interrupted. Heretic is AGPL: it is only ever
 started as a separate program, and none of its files are in this repository.
 
+## The Studio
+
+Pictures and clips come from a third runtime, stable-diffusion.cpp's `sd-server`
+(`tools/sd.cpp`, 127.0.0.1:8282, started on demand, a fresh key each start). `studio.rs` holds
+the list of models (files, sizes, licences, measured speeds, and a warning for anything slow
+here), downloads their files through the Hugging Face code, and runs one generation at a
+time: a row in the `generations` table, a request to `sd-server`'s job API, progress polled
+into the row, the result written to `~/.saraswati/studio`. The page asks the API how it is
+going and fetches the finished file with the token.
+
+The GPU is handed over explicitly. A generation unloads the chat models and refuses if one is
+still answering; while it runs, chat and Lab jobs are refused with the reason; a chat request
+stops an idle `sd-server`. A generation whose runner stops writing (the app was closed) is
+marked interrupted after a minute.
+
 ## State
 
 Everything Saraswati owns is in `~/.saraswati`: `saraswati.db` (conversations, messages, audit,
-settings, per-model defaults, benchmarks, jobs), `mcp.json`, `models/gguf` (with `lab/` for
-models the Lab made), `lab/jobs` (one folder per job: plan, log, adapter), `lab/hf` (base
+settings, per-model defaults, benchmarks, jobs, generations), `mcp.json`, `models/gguf` (with `lab/` for
+models the Lab made), `models/media` (picture and clip models), `studio` (what the Studio made), `lab/jobs` (one folder per job: plan, log, adapter), `lab/hf` (base
 models the Lab downloaded), logs, PID files.
 Model weights pulled through Ollama are in `~/.ollama`. The runtimes are unpacked archives in
 the repo's `tools/` folder. Nothing is installed system-wide.

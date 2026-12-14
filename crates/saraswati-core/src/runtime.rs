@@ -180,6 +180,20 @@ pub fn managed_pid(name: &str, program: &str) -> Option<u32> {
     }
 }
 
+/// System memory held right now by the process Saraswati started under `name`, in bytes
+/// (0 when it is not running).
+pub fn managed_memory(name: &str, program: &str) -> u64 {
+    let Some(pid) = managed_pid(name, program) else { return 0 };
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    system.process(pid).map(|p| p.memory()).unwrap_or(0)
+}
+
 pub fn status(name: &str, program: &str, binary: Option<PathBuf>) -> RuntimeStatus {
     let pid = managed_pid(name, program);
     RuntimeStatus { name: name.into(), pid, managed_running: pid.is_some(), binary, log_path: log_file(name) }
@@ -365,6 +379,143 @@ pub async fn start_llama_server(base_url: &str, spec: &LlamaServerSpec) -> Resul
     Ok(pid)
 }
 
+// --- the image and video runtime (stable-diffusion.cpp) ------------------------------------------
+
+/// The name the image and video runtime goes by in PID files and logs.
+pub const SD_NAME: &str = "sdcpp";
+/// Its program name.
+pub const SD_PROGRAM: &str = "sd-server";
+/// Where it listens. Loopback only; chosen away from 1234 (its own default, which LM Studio
+/// also uses), 8181 (llama-server) and 11434 (Ollama).
+pub const SD_DEFAULT_PORT: u16 = 8282;
+
+pub fn sd_binary() -> Option<PathBuf> {
+    find_binary("sd.cpp", SD_PROGRAM)
+}
+
+/// The runtime's one-shot program, used to convert a model file to a smaller format.
+pub fn sd_cli_binary() -> Option<PathBuf> {
+    find_binary("sd.cpp", "sd-cli")
+}
+
+/// The key sd-server asks of its callers, made fresh each time Saraswati starts it. It is kept
+/// in a file so that the command line (visible to every program) never carries it and a later
+/// `saraswati` process can still talk to a server an earlier one started.
+pub fn sd_key_file() -> PathBuf {
+    stable_dir().join("run").join("sdcpp.key")
+}
+
+pub fn sd_key() -> Option<String> {
+    let key = std::fs::read_to_string(sd_key_file()).ok()?;
+    let key = key.trim();
+    (!key.is_empty()).then(|| key.to_string())
+}
+
+pub fn sd_base_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
+/// The command line for sd-server (also shown to the person, so nothing is hidden).
+pub fn sd_server_args(
+    port: u16,
+    models_dir: &Path,
+    output_dir: &Path,
+    key_file: &Path,
+    idle_secs: u32,
+) -> Vec<String> {
+    vec![
+        "--listen-ip".into(),
+        "127.0.0.1".into(),
+        "--listen-port".into(),
+        port.to_string(),
+        "--model-dir".into(),
+        models_dir.display().to_string(),
+        "--output-dir".into(),
+        output_dir.display().to_string(),
+        "--api-key-file".into(),
+        key_file.display().to_string(),
+        // Weights wait in system RAM and move to the GPU as each part is needed, so a model
+        // larger than the card still runs (slower), and about 1 GiB of the card is left alone.
+        "--offload-to-cpu".into(),
+        "--max-vram".into(),
+        "-1".into(),
+        // Let go of a model that has not been used for a while: the memory is wanted elsewhere.
+        "--weight-residency-ttl".into(),
+        idle_secs.to_string(),
+        // Results are fetched by Saraswati at once; nothing needs to linger in the server.
+        "--completed-ttl-seconds".into(),
+        "120".into(),
+        "--no-media-view".into(),
+    ]
+}
+
+async fn sd_answers(port: u16) -> bool {
+    let client = crate::providers::http_client();
+    let mut request =
+        client.get(format!("{}/sdcpp/v1/models/status", sd_base_url(port))).timeout(Duration::from_secs(2));
+    if let Some(key) = sd_key() {
+        request = request.bearer_auth(key);
+    }
+    matches!(request.send().await, Ok(r) if r.status().is_success())
+}
+
+/// Starts sd-server on `port` unless the one Saraswati started earlier still answers there.
+/// Returns the PID when this call started it.
+pub async fn start_sd_server(
+    port: u16,
+    models_dir: &Path,
+    output_dir: &Path,
+    idle_secs: u32,
+) -> Result<Option<u32>> {
+    if managed_pid(SD_NAME, SD_PROGRAM).is_some() && sd_answers(port).await {
+        return Ok(None);
+    }
+    let binary = sd_binary().ok_or_else(|| {
+        RuntimeError::NotInstalled(SD_PROGRAM.into(), tools_dir().join("sd.cpp").display().to_string())
+    })?;
+    // A leftover of ours that no longer answers is in the way; anything else on the port is not ours.
+    stop(SD_NAME, SD_PROGRAM);
+    if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+        return Err(RuntimeError::Other(format!(
+            "port {port} on this computer is in use by another program, so the image and video runtime cannot start there"
+        )));
+    }
+    for dir in [models_dir, output_dir] {
+        std::fs::create_dir_all(dir).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    }
+    let key_file = sd_key_file();
+    if let Some(parent) = key_file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    }
+    let key = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    std::fs::write(&key_file, &key).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    let args = sd_server_args(port, models_dir, output_dir, &key_file, idle_secs);
+    let pid = spawn_detached(SD_NAME, &binary, &args, &[])?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        if sd_answers(port).await {
+            return Ok(Some(pid));
+        }
+        if managed_pid(SD_NAME, SD_PROGRAM).is_none() {
+            break; // it ended already: the log says why
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Err(RuntimeError::NotReady(
+        SD_PROGRAM.into(),
+        sd_base_url(port),
+        60,
+        log_file(SD_NAME).display().to_string(),
+    ))
+}
+
+/// Stops the sd-server Saraswati started, which frees the GPU and system memory it holds.
+pub fn stop_sd_server() -> bool {
+    let stopped = stop(SD_NAME, SD_PROGRAM);
+    let _ = std::fs::remove_file(sd_key_file());
+    stopped
+}
+
 /// Stops the process Saraswati started under `name`, and its children. Returns whether anything was stopped.
 pub fn stop(name: &str, program: &str) -> bool {
     let Some(pid) = managed_pid(name, program) else {
@@ -449,6 +600,17 @@ mod tests {
         let all =
             llama_server_args(&LlamaServerSpec { cpu_moe: true, n_cpu_moe: Some(5), ..spec }, 1).join(" ");
         assert!(all.contains("--cpu-moe") && !all.contains("--n-cpu-moe"));
+    }
+
+    #[test]
+    fn sd_server_listens_on_loopback_only_and_keeps_its_key_off_the_command_line() {
+        let args =
+            sd_server_args(8282, Path::new("models"), Path::new("out"), Path::new("run/sdcpp.key"), 300);
+        let line = args.join(" ");
+        assert!(line.contains("--listen-ip 127.0.0.1 --listen-port 8282"), "{line}");
+        assert!(line.contains("--api-key-file") && !line.contains("--api-key "), "{line}");
+        assert!(line.contains("--offload-to-cpu") && line.contains("--weight-residency-ttl 300"), "{line}");
+        assert!(![1234, 8181, 11434, 7777].contains(&SD_DEFAULT_PORT));
     }
 
     #[test]

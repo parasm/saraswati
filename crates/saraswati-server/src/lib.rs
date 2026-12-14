@@ -7,6 +7,7 @@
 
 mod lab_routes;
 mod routes;
+mod studio_routes;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

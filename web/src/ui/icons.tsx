@@ -83,6 +83,14 @@ export const IconImage = make(
     <path d="m4 14.500 4-3.500 3 2.500 2.500-2 3.500 3" />
   </>,
 );
+/** A framed picture with a spark: the Studio. */
+export const IconStudio = make(
+  <>
+    <path d="M10.500 4H4.500A1.500 1.500 0 0 0 3 5.500v9A1.500 1.500 0 0 0 4.500 16h10a1.500 1.500 0 0 0 1.500-1.500V10" />
+    <path d="m4 14 3.500-3.500 3 2.500 2-1.500" />
+    <path d="M15 2.500 15.800 5 18 5.800 15.800 6.600 15 9l-.8-2.400L12 5.800l2.200-.8L15 2.500Z" />
+  </>,
+);
 export const IconAlert = make(
   <>
     <path d="M10 3 2.500 16h15L10 3Z" />

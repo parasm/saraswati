@@ -117,6 +117,22 @@ CREATE TABLE IF NOT EXISTS jobs (
   started_at INTEGER,
   finished_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS generations (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  model TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  params TEXT NOT NULL,
+  status TEXT NOT NULL,
+  progress TEXT,
+  file TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  started_at INTEGER,
+  finished_at INTEGER,
+  heartbeat_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS generations_by_time ON generations(created_at);
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -234,6 +250,31 @@ pub struct Job {
     pub created_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+}
+
+/// One picture or clip made in the Studio.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Generation {
+    pub id: String,
+    /// `image` or `video`.
+    pub kind: String,
+    /// The Studio model id it was made with.
+    pub model: String,
+    pub prompt: String,
+    /// Size, steps, seed and the rest of what was asked for.
+    pub params: Value,
+    /// `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled`, `interrupted`.
+    pub status: String,
+    /// The latest reading from the runtime while it works: stage, step counts, elapsed time.
+    pub progress: Option<Value>,
+    /// File name inside the Studio folder, once there is one.
+    pub file: Option<String>,
+    pub error: Option<String>,
+    pub created_at: i64,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    /// Last time the process running it wrote to this row; a stale one means that process is gone.
+    pub heartbeat_at: Option<i64>,
 }
 
 fn json_col(text: Option<String>) -> Option<Value> {
@@ -801,6 +842,154 @@ impl Store {
         let rows = statement.query_map([], Self::row_to_job)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+
+    // --- generations (the Studio) -----------------------------------------------------------
+
+    const GENERATION_COLUMNS: &str = "id, kind, model, prompt, params, status, progress, file, error, created_at, started_at, finished_at, heartbeat_at";
+
+    /// Records a new generation only if none is queued, running or being cancelled: the GPU
+    /// makes one picture or clip at a time. One statement, so two starts cannot both succeed.
+    pub fn create_generation_if_idle(
+        &self,
+        kind: &str,
+        model: &str,
+        prompt: &str,
+        params: &Value,
+    ) -> Result<Option<Generation>> {
+        let generation = Generation {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: kind.to_string(),
+            model: model.to_string(),
+            prompt: prompt.to_string(),
+            params: params.clone(),
+            status: "queued".into(),
+            progress: None,
+            file: None,
+            error: None,
+            created_at: now_ms(),
+            started_at: None,
+            finished_at: None,
+            heartbeat_at: Some(now_ms()),
+        };
+        let created = self.lock().execute(
+            "INSERT INTO generations(id, kind, model, prompt, params, status, created_at, heartbeat_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7
+             WHERE NOT EXISTS (SELECT 1 FROM generations WHERE status IN ('queued', 'running', 'cancelling'))",
+            params![
+                generation.id,
+                generation.kind,
+                generation.model,
+                generation.prompt,
+                generation.params.to_string(),
+                generation.status,
+                generation.created_at
+            ],
+        )?;
+        Ok((created == 1).then_some(generation))
+    }
+
+    /// `queued` -> `running`. False if it was cancelled before it began.
+    pub fn mark_generation_running(&self, id: &str) -> Result<bool> {
+        let now = now_ms();
+        let changed = self.lock().execute(
+            "UPDATE generations SET status = 'running', started_at = ?2, heartbeat_at = ?2
+             WHERE id = ?1 AND status = 'queued'",
+            params![id, now],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Progress from the runtime, and proof that the process running it is alive. Never the status.
+    pub fn touch_generation(&self, id: &str, progress: Option<&Value>) -> Result<()> {
+        match progress {
+            Some(progress) => self.lock().execute(
+                "UPDATE generations SET progress = ?2, heartbeat_at = ?3 WHERE id = ?1",
+                params![id, progress.to_string(), now_ms()],
+            )?,
+            None => self
+                .lock()
+                .execute("UPDATE generations SET heartbeat_at = ?2 WHERE id = ?1", params![id, now_ms()])?,
+        };
+        Ok(())
+    }
+
+    /// Asks the process running a generation to stop it. False if it is not active any more.
+    pub fn request_generation_cancel(&self, id: &str) -> Result<bool> {
+        let changed = self.lock().execute(
+            "UPDATE generations SET status = 'cancelling' WHERE id = ?1 AND status IN ('queued', 'running')",
+            params![id],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Ends a generation that has not ended yet. False if it already had.
+    pub fn finish_generation(
+        &self,
+        id: &str,
+        status: &str,
+        file: Option<&str>,
+        error: Option<&str>,
+    ) -> Result<bool> {
+        let changed = self.lock().execute(
+            "UPDATE generations SET status = ?2, file = ?3, error = ?4, finished_at = ?5
+             WHERE id = ?1 AND status IN ('queued', 'running', 'cancelling')",
+            params![id, status, file, error, now_ms()],
+        )?;
+        Ok(changed == 1)
+    }
+
+    fn row_to_generation(r: &rusqlite::Row<'_>) -> rusqlite::Result<Generation> {
+        let params: String = r.get(4)?;
+        Ok(Generation {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            model: r.get(2)?,
+            prompt: r.get(3)?,
+            params: serde_json::from_str(&params).unwrap_or(Value::Null),
+            status: r.get(5)?,
+            progress: json_col(r.get(6)?),
+            file: r.get(7)?,
+            error: r.get(8)?,
+            created_at: r.get(9)?,
+            started_at: r.get(10)?,
+            finished_at: r.get(11)?,
+            heartbeat_at: r.get(12)?,
+        })
+    }
+
+    pub fn get_generation(&self, id: &str) -> Result<Generation> {
+        self.lock()
+            .query_row(
+                &format!("SELECT {} FROM generations WHERE id = ?1", Self::GENERATION_COLUMNS),
+                [id],
+                Self::row_to_generation,
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::NotFound(format!("generation {id}")))
+    }
+
+    /// Newest first.
+    pub fn list_generations(&self, limit: usize) -> Result<Vec<Generation>> {
+        let conn = self.lock();
+        let mut statement = conn.prepare(&format!(
+            "SELECT {} FROM generations ORDER BY created_at DESC LIMIT ?1",
+            Self::GENERATION_COLUMNS
+        ))?;
+        let rows = statement.query_map([limit as i64], Self::row_to_generation)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Moves a generation's last sign of life into the past, to test what happens when its runner is gone.
+    #[cfg(test)]
+    pub(crate) fn set_generation_heartbeat_for_test(&self, id: &str, at: i64) {
+        let _ =
+            self.lock().execute("UPDATE generations SET heartbeat_at = ?2 WHERE id = ?1", params![id, at]);
+    }
+
+    pub fn delete_generation(&self, id: &str) -> Result<()> {
+        self.lock().execute("DELETE FROM generations WHERE id = ?1", params![id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -931,6 +1120,43 @@ mod tests {
         store.update_job(&job).unwrap();
         assert_eq!(store.get_job(&job.id).unwrap().pid, Some(4242));
         assert_eq!(store.list_jobs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn one_generation_at_a_time_and_endings_do_not_overwrite_each_other() {
+        let store = Store::in_memory().unwrap();
+        let first = store
+            .create_generation_if_idle("image", "z-image-turbo", "a lotus", &json!({"width": 1024}))
+            .unwrap()
+            .expect("nothing else is running");
+        assert!(
+            store.create_generation_if_idle("video", "fastwan", "a river", &json!({})).unwrap().is_none()
+        );
+        assert!(store.mark_generation_running(&first.id).unwrap());
+        store
+            .touch_generation(&first.id, Some(&json!({"stage": "sampling", "completed": 3, "total": 8})))
+            .unwrap();
+        let running = store.get_generation(&first.id).unwrap();
+        assert_eq!(running.status, "running");
+        assert_eq!(running.progress.unwrap()["completed"], 3);
+        assert!(store.request_generation_cancel(&first.id).unwrap());
+        assert!(
+            store.create_generation_if_idle("image", "m", "p", &json!({})).unwrap().is_none(),
+            "still stopping"
+        );
+        assert!(store.finish_generation(&first.id, "cancelled", None, None).unwrap());
+        assert!(
+            !store.finish_generation(&first.id, "succeeded", Some("x.png"), None).unwrap(),
+            "already over"
+        );
+        assert_eq!(store.get_generation(&first.id).unwrap().status, "cancelled");
+        let second = store.create_generation_if_idle("image", "m", "p", &json!({})).unwrap().unwrap();
+        assert!(store.finish_generation(&second.id, "succeeded", Some("b.png"), None).unwrap());
+        let listed = store.list_generations(10).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed.iter().find(|g| g.id == second.id).unwrap().file.as_deref(), Some("b.png"));
+        store.delete_generation(&second.id).unwrap();
+        assert!(matches!(store.get_generation(&second.id), Err(StoreError::NotFound(_))));
     }
 
     #[test]

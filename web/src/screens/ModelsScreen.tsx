@@ -4,7 +4,7 @@ import { appStore, findModel, liveStore, refreshModels, useLive } from '../lib/a
 import { ago, gb, gbNumber, ms, rate, tokens } from '../lib/format';
 import { useStore } from '../lib/store';
 import type { InstalledModel, Recommended } from '../lib/types';
-import { IconDownload, IconEye, IconGauge, IconRefresh, IconStar, IconTools, IconTrash } from '../ui/icons';
+import { IconAlert, IconDownload, IconEye, IconGauge, IconRefresh, IconStar, IconTools, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
 import { HfProgress, HuggingFaceSection } from './HuggingFace';
 import {
@@ -178,6 +178,11 @@ function InstalledCard({ model, loaded, bench }: { model: InstalledModel; loaded
         </div>
       </div>
       {model.title && <div className="soft">{model.title}</div>}
+      {model.caveat && (
+        <p className="model-caveat" data-testid="model-caveat">
+          <IconAlert small /> {model.caveat}
+        </p>
+      )}
 
       <dl className="facts">
         <Fact label="Size" value={gb(model.size_bytes)} />
@@ -468,11 +473,16 @@ function RecommendedRow({ item, job }: { item: Recommended; job: PullJob | undef
         </div>
         <div className="mono soft break">{entry.name}</div>
         <p className="rec-notes">{entry.notes}</p>
+        {entry.caveat && (
+          <p className="model-caveat" data-testid="model-caveat">
+            <IconAlert small /> {entry.caveat}
+          </p>
+        )}
         <p className="muted" data-testid="fit-explanation">
           {sentenceCase(fit.explanation)}.
         </p>
         <div className="row-wrap muted rec-meta">
-          <span className="num">{entry.file_gb.toFixed(1)} GB download</span>
+          <span className="num">{(entry.download_gb ?? entry.file_gb).toFixed(1)} GB download</span>
           <span>{entry.quant}</span>
           <span className="num">{tokens(entry.default_ctx)} context</span>
           <span>{entry.license}</span>

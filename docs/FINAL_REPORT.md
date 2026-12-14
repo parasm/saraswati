@@ -1,6 +1,8 @@
 # Final report
 
 Written 2026-12-14. Everything below was run on this PC; where something was not run, it says so.
+Sections 1 to 6 describe the build as it was first finished. **Section 7 was added later the
+same day** (pictures, clips and a larger chat model) and has the newest acceptance run.
 
 **In one paragraph:** Saraswati is installed and works. All 19 acceptance checks pass (the
 brief's 16, plus three for the things you asked for during the build). Version 1 (know the
@@ -203,3 +205,96 @@ the Lab's Python packages (4.3 GB in `lab\`) and the runtimes (3.3 GB in `tools\
 `docs/BENCHMARKS.md`, `docs/HARDWARE_REPORT.md`, `docs/LANDSCAPE.md`, `docs/MODEL_PLAN.md`,
 `docs/SAURON.md`, `docs/REVIEW_v1.md`, `docs/REVIEW_v2.md`, `docs/PROGRESS.md`,
 `docs/screenshots/` (46 images).
+
+## 7. Added after this report: the Studio and Qwen4 (2026-12-14)
+
+You asked for the latest picture and video models, and said that large or slow models are
+fine as long as the UI says so, perhaps including one very strong chat model.
+
+**What there is now.**
+
+- A **Studio** screen (and `saraswati studio ...`): describe a picture or a clip, it is made on
+  this PC and kept in a gallery. It runs on stable-diffusion.cpp, a native program like
+  llama.cpp, unpacked in `tools\sd.cpp`. One thing uses the GPU at a time: the chat model is
+  unloaded first, and chat tells you why it is waiting while something is being made.
+- **Five models, all downloaded and all run here:**
+
+  | Model | Makes | Measured here | Licence |
+  |---|---|---|---|
+  | Z-Image Turbo | pictures | about 11 s each | Apache-2.0 |
+  | FLUX.3 Image Klein (October 2026) | pictures; changes a picture you give it | about 20 s | not open: non-commercial |
+  | FLUX.2 klein 4B | pictures; changes a picture | about 10 s | Apache-2.0 |
+  | FastWan 2.2 5B | clips up to 5 s | about 50 s for 3 s at 480p; about 5 min for 5 s at 720p | Apache-2.0 |
+  | LTX-2.5 distilled (July 2026) | clips up to 5 s | about 1 min at 768 x 512; about 3 min at 720p | not open: free below 10 million dollars of revenue |
+
+  The first result after chatting takes 20 to 45 seconds longer, while the model loads.
+- **Qwen4 35B-A3B**, the strongest chat model that runs here (released 2026-12-03): 47
+  tokens a second, 10/10 tool cases, 8/8 multi-step tasks. It is not slow, it is large: about
+  15 GB of system RAM and 13 GB of the GPU while loaded, which its card says. Choose it in
+  the model picker when you want it; the default model is unchanged.
+- **Warnings where you choose.** LTX-2.5 and Qwen4 are marked "large for this PC" with what
+  they cost; the 720p clip sizes say how long they take; the two models without an open
+  licence say so in words.
+
+**The acceptance run after this work** (`scripts/accept.sh all`, unedited):
+
+```
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model gemma4:12b-it-qat is installed
+PASS  04 gpu             gemma4:12b-it-qat is entirely on the GPU (8098498476 bytes) at its configured context of 65536
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-9076; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word marigoldsaffron (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-user rows
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 0 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 7 installed models have speed and tool-calling rows
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 38 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 1 (Mean response length 47.0 (was 406.0), PIQA acc_norm 0.6578 (was 0.6931)); saved locally, labelled modified; through llama-server its three answers total 20 characters against 4038 for the unmodified model
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+PASS  17 hf              search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+---
+20 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+Check 20 in this run passed on the browser test's second try. The first try had hit a real
+fault: about one time in five, the screen stayed on "Finishing the picture" although the
+picture had been made. That is fixed, has a test of its own, and the Studio tests no longer
+get a second try. The three affected checks, run again after the fix:
+
+```
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+---
+3 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+Check 18's wording predates today: the firewall rule it mentions has since been added.
+
+**Plainly, what is not done or not seen.**
+
+- Clips have no sound. LTX-2.5 can make sound, but the runtime needs ffmpeg to write it and
+  none is installed.
+- Chat cannot make a picture by itself. Asking a chat model to "generate an image" still gets
+  words; use the Studio screen. A tool that lets chat call the Studio is the obvious next step.
+- I did not see a clip play on your phone. Clips are WebM files, which Android plays; an
+  iPhone may not.
+- I did not read the FLUX licence text (its page needs a sign-in). The UI says only that it
+  is not an open licence and to read the terms before paid work.
+- Downloads went well past the brief's 60 GB: about 118 GB were fetched and 99 GB kept (62 GB
+  of picture and clip models, 37 GB for Qwen4). The disk has 41% free.
+- Clips longer than 5 seconds were not tried.
+
+**Needs you.** Look at the Studio on the real screen and on your phone, and play one clip
+there. Decide whether the two non-open licences suit what you want to do with the results.
+
+**Next steps I would suggest.** (1) A "make a picture" tool so chat can use the Studio.
+(2) ffmpeg in `tools\` for sound and MP4 files that every phone plays. (3) A faster decoder
+for FastWan clips (a tiny autoencoder), which is where its time goes.

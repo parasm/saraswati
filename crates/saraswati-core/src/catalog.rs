@@ -32,6 +32,27 @@ pub struct CatalogEntry {
     pub hf_repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hf_file: Option<String>,
+    /// Other files of the same repository the model needs beside it (the later parts of a
+    /// model split over several files).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hf_extra_files: Vec<String>,
+    /// The vision projector file in the same repository, when the model reads images.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hf_mmproj: Option<String>,
+    /// Everything that is downloaded, in decimal GB, when that is more than `file_gb` (which
+    /// is what has to be held in memory).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_gb: Option<f64>,
+    /// llama-server: keep the MoE experts of the first N layers in system RAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_cpu_moe: Option<u32>,
+    /// llama-server: further flags this model is started with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_args: Vec<String>,
+    /// Shown as a warning wherever the model is: it is large or slow for this machine, and
+    /// this is what to expect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caveat: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -164,10 +185,35 @@ fn entry(
         notes: notes.into(),
         hf_repo: None,
         hf_file: None,
+        hf_extra_files: Vec::new(),
+        hf_mmproj: None,
+        download_gb: None,
+        n_cpu_moe: None,
+        extra_args: Vec::new(),
+        caveat: None,
     }
 }
 
-/// The plan's five models first, then alternatives and two honest "too big" examples.
+/// The catalog entry a Hugging Face file belongs to, if it is one of ours. Downloading that
+/// file then also fetches what the entry says goes with it, and registers it with its flags.
+pub fn for_hf_file(repo: &str, file: &str) -> Option<CatalogEntry> {
+    recommended()
+        .into_iter()
+        .find(|e| e.hf_repo.as_deref() == Some(repo) && e.hf_file.as_deref() == Some(file))
+}
+
+/// Qwen4-35B-A3B on this machine. Measured here on 2026-12-14 (DECISIONS D-027): with the
+/// experts of the first 26 layers in system RAM the model takes about 12.8 GB of the card and
+/// about 15 GB of RAM, and writes at 38 to 47 tokens a second. Its 11.5 GB lookup table is
+/// memory-mapped and read from the disk row by row (`--lazy-mode on`), not loaded.
+/// Not used: the built-in draft head (`--spec-type draft-mtp`), which was 15% faster but took
+/// another 1.7 GB of RAM and left 0.4 GB of the card free.
+const QWEN4_N_CPU_MOE: u32 = 26;
+const QWEN4_ARGS: &[&str] = &["--load-mode", "mmap", "--lazy-mode", "on"];
+const QWEN4_CAVEAT: &str = "Large for this machine: while loaded it holds about 15 GB of system RAM and 13 GB of the GPU, so other heavy programs will slow down. It writes at about 40 tokens a second here, and with thinking on it can think for a long time before the answer starts.";
+
+/// The plan's five models first, then the strongest that runs at all, alternatives and two
+/// honest "too big" examples.
 pub fn recommended() -> Vec<CatalogEntry> {
     let mut list = vec![
         entry(
@@ -239,6 +285,30 @@ pub fn recommended() -> Vec<CatalogEntry> {
     moe.hf_repo = Some("unsloth/Qwen3.6-35B-A3B-GGUF".into());
     moe.hf_file = Some("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf".into());
     list.push(moe);
+    let mut strongest = entry(
+        "qwen4-35b-a3b",
+        "Qwen4 35B-A3B (MoE)",
+        "llamacpp",
+        "strongest",
+        "UD-Q4_K_XL",
+        // What has to be held in memory. Another 11.5 GB (a lookup table) is read from the
+        // disk as needed, and the vision projector is 0.9 GB: 37.1 GB are downloaded.
+        24.72,
+        0.64,
+        32_768,
+        true,
+        true,
+        "The strongest model this machine can run: the newest Qwen generation (December 2026). Half of it sits in system RAM and a large lookup table stays on the disk.",
+    );
+    strongest.hf_repo = Some("unsloth/Qwen4-35B-A3B-GGUF".into());
+    strongest.hf_file = Some("UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf".into());
+    strongest.hf_extra_files = vec!["UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf".into()];
+    strongest.hf_mmproj = Some("mmproj-BF16.gguf".into());
+    strongest.download_gb = Some(37.14);
+    strongest.n_cpu_moe = Some(QWEN4_N_CPU_MOE);
+    strongest.extra_args = QWEN4_ARGS.iter().map(|a| a.to_string()).collect();
+    strongest.caveat = Some(QWEN4_CAVEAT.into());
+    list.push(strongest);
     list.extend([
         entry("granite4.1:3b", "Granite 4.1 3B", "ollama", "alternative", "Q4_K_M", 2.1, 2.68, 32_768, false, false,
             "Text-only small model from IBM; an alternative for quick tool tasks."),
@@ -272,6 +342,11 @@ mod tests {
         assert_eq!(bonsai.fit, Fit::Gpu);
         assert!((bonsai.need_gb - 12.0).abs() < 0.11, "{}", bonsai.need_gb);
         assert_eq!(by_name("qwen3.6-35b-a3b").fit, Fit::RamOffload);
+        assert_eq!(
+            by_name("qwen4-35b-a3b").fit,
+            Fit::RamOffload,
+            "sized by what is held in memory, not by the download"
+        );
         assert_eq!(by_name("gpt-oss:20b").fit, Fit::RamOffload, "it only runs by spilling into RAM");
         assert_eq!(by_name("qwen3.8:27b").fit, Fit::WontFit);
     }
@@ -287,6 +362,29 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), list.len());
+    }
+
+    #[test]
+    fn a_large_model_says_so_and_brings_its_files_and_flags() {
+        let big = for_hf_file(
+            "unsloth/Qwen4-35B-A3B-GGUF",
+            "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        )
+        .expect("the entry is found by the file it is downloaded from");
+        assert_eq!(big.name, "qwen4-35b-a3b");
+        assert!(big.caveat.as_deref().is_some_and(|c| c.contains("Large for this machine")));
+        assert_eq!(big.hf_extra_files.len(), 1, "the second part of the split model");
+        assert!(big.hf_mmproj.is_some() && big.n_cpu_moe.is_some());
+        assert!(big.download_gb.unwrap() > big.file_gb);
+        assert!(big.extra_args.windows(2).any(|w| w == ["--lazy-mode", "on"]));
+        assert!(
+            !big.extra_args.iter().any(|a| a.contains("spec")),
+            "the draft head costs memory this machine does not have"
+        );
+        assert!(for_hf_file("unsloth/Qwen4-35B-A3B-GGUF", "something-else.gguf").is_none());
+        // Entries without a caveat do not serialize one (the page shows a warning only when there is one).
+        let plain = serde_json::to_value(&recommended()[0]).unwrap();
+        assert!(plain.get("caveat").is_none() && plain.get("extra_args").is_none());
     }
 
     #[test]

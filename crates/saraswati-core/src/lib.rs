@@ -22,6 +22,7 @@ pub mod providers;
 pub mod runtime;
 pub mod settings;
 pub mod store;
+pub mod studio;
 pub mod tools;
 
 /// Version of the Saraswati core library, shown by `saraswati --version` and the server's status route.

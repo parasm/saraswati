@@ -259,6 +259,15 @@ pub fn start(
     if let Some(active) = running(store)? {
         return Err(busy(&active));
     }
+    // The Studio holds the GPU while it makes something; a job that needs the GPU waits its turn.
+    if !kind.starts_with("setup-")
+        && let Some(generation) = crate::studio::active(store)
+    {
+        return Err(JobError::Other(format!(
+            "the Studio is making {} and has the GPU. Wait for it to finish, or stop it on the Studio screen.",
+            if generation.kind == "video" { "a clip" } else { "a picture" }
+        )));
+    }
     let cli = cli_binary().ok_or_else(|| {
         JobError::Other("the `saraswati` command-line program was not found; it runs Lab jobs".into())
     })?;

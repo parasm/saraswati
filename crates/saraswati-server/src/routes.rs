@@ -125,6 +125,7 @@ pub fn router(state: AppState) -> Router {
         .route("/hf/pull", post(hf_pull))
         .route("/hf/token", get(hf_token_status).put(hf_token_set).delete(hf_token_clear))
         .merge(crate::lab_routes::routes())
+        .merge(crate::studio_routes::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     let app = Router::new().route("/api/health", get(health)).nest("/api", api);
     let app = match &state.web_dir {
@@ -158,7 +159,7 @@ async fn guard_host(State(state): State<AppState>, request: Request, next: Next)
     headers.insert(
         "content-security-policy",
         HeaderValue::from_static(
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; \
              script-src 'self'; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         ),
     );
@@ -493,6 +494,7 @@ fn model_row(
             .or_else(|| saved.and_then(|s| s.notes.as_ref()).and_then(|n| n["lab"].get("licence")).cloned()),
         "vision": capabilities["list"].as_array().is_some_and(|l| l.iter().any(|c| c == "vision")),
         "tools": capabilities["list"].as_array().is_some_and(|l| l.iter().any(|c| c == "tools")),
+        "caveat": entry.and_then(|e| e.caveat.clone()),
         "default": default.as_deref() == Some(name),
         "loaded": is_loaded.is_some(),
         "gpu_percent": is_loaded.map(|l| l["gpu_percent"].clone()),
@@ -580,7 +582,7 @@ async fn remove_model(State(state): State<AppState>, Json(body): Json<NameBody>)
     Ok(Json(json!({ "removed": body.name })))
 }
 
-fn sse<S>(stream: S) -> Sse<impl Stream<Item = Result<Event, Infallible>>>
+pub(crate) fn sse<S>(stream: S) -> Sse<impl Stream<Item = Result<Event, Infallible>>>
 where
     S: Stream<Item = Value> + Send + 'static,
 {
@@ -1419,7 +1421,14 @@ async fn hf_pull(State(state): State<AppState>, Json(body): Json<HfPullBody>) ->
         let client = saraswati_core::hf::HfClient::default();
         let mut paths = Vec::new();
         let mut failure: Option<Value> = None;
-        let wanted: Vec<String> = std::iter::once(body.file.clone()).chain(body.mmproj.clone()).collect();
+        // A model from Saraswati's own list brings the rest of what it needs: the other parts
+        // of a split file, its vision projector, and the flags it is started with. Those flags
+        // come from the catalog only, never from the request.
+        let known = catalog::for_hf_file(&body.repo, &body.file);
+        let projector = body.mmproj.clone().or_else(|| known.as_ref().and_then(|e| e.hf_mmproj.clone()));
+        let extras = known.as_ref().map(|e| e.hf_extra_files.clone()).unwrap_or_default();
+        let wanted: Vec<String> =
+            std::iter::once(body.file.clone()).chain(extras).chain(projector.clone()).collect();
         for file in &wanted {
             let (tx, mut rx) = mpsc::channel::<saraswati_core::hf::DownloadProgress>(64);
             let forward = out_tx.clone();
@@ -1455,8 +1464,10 @@ async fn hf_pull(State(state): State<AppState>, Json(body): Json<HfPullBody>) ->
                     provider: body.provider.clone(),
                     ctx: body.ctx.unwrap_or(saraswati_core::app::FALLBACK_NUM_CTX),
                     origin: Some(format!("huggingface:{}/{}", body.repo, body.file)),
-                    n_cpu_moe: body.n_cpu_moe,
-                    mmproj: paths.get(1).cloned(),
+                    n_cpu_moe: body.n_cpu_moe.or(known.as_ref().and_then(|e| e.n_cpu_moe)),
+                    // The projector, when there is one, was fetched last.
+                    mmproj: projector.as_ref().and_then(|_| paths.last().cloned()),
+                    extra_args: known.as_ref().map(|e| e.extra_args.clone()).unwrap_or_default(),
                     ..Default::default()
                 };
                 match app.register_gguf(registration).await {

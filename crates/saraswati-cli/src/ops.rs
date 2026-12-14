@@ -148,6 +148,11 @@ pub async fn runtime_command(app: Arc<Saraswati>, command: RuntimeCommand) -> Re
                 "ollama: {}",
                 if ollama { "stopped" } else { "not started by Saraswati, nothing to stop" }
             );
+            let studio = runtime::stop_sd_server();
+            println!(
+                "sd-server (pictures and clips): {}",
+                if studio { "stopped" } else { "not running, nothing to stop" }
+            );
             Ok(0)
         }
         RuntimeCommand::Restart => {
@@ -188,12 +193,26 @@ pub async fn runtime_command(app: Arc<Saraswati>, command: RuntimeCommand) -> Re
                 }));
             }
             let settings = OllamaRuntime::load(&app.store);
+            let studio = saraswati_core::studio::runtime_state();
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({ "providers": rows, "ollama_settings": settings }))?
+                    serde_json::to_string_pretty(
+                        &json!({ "providers": rows, "ollama_settings": settings, "studio": studio })
+                    )?
                 );
             } else {
+                println!(
+                    "{:<9} {:<9} {}  {}",
+                    "studio",
+                    "sd-server",
+                    runtime::sd_base_url(studio.port),
+                    match (studio.installed, studio.pid) {
+                        (false, _) => "program not found in tools/sd.cpp".to_string(),
+                        (true, Some(pid)) => format!("running, started by Saraswati as pid {pid}"),
+                        (true, None) => "started when a picture or clip is asked for".to_string(),
+                    }
+                );
                 for row in &rows {
                     println!(
                         "{:<9} {:<9} {}  {}{}{}",
@@ -281,6 +300,26 @@ pub async fn doctor(app: Arc<Saraswati>) -> Result<i32> {
             None,
             "llama-server program",
             "not found in tools/llama.cpp (only needed for llama.cpp models and the Lab)".into(),
+        ),
+    }
+    match runtime::sd_binary() {
+        Some(path) => {
+            let models = saraswati_core::studio::catalog();
+            let ready = models.iter().filter(|m| m.installed()).count();
+            line(
+                Some(true),
+                "sd-server program",
+                format!(
+                    "{} ({ready} of {} picture and clip models downloaded)",
+                    path.display(),
+                    models.len()
+                ),
+            );
+        }
+        None => line(
+            None,
+            "sd-server program",
+            "not found in tools/sd.cpp (only needed for the Studio: pictures and clips)".into(),
         ),
     }
     let mut installed = Vec::new();

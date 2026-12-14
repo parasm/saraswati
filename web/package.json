@@ -16,6 +16,8 @@
     "test:flows": "playwright test --project=flows --project=phone",
     "pretest:phone": "npm run build",
     "test:phone": "playwright test --project=phone",
+    "pretest:studio": "npm run build",
+    "test:studio": "playwright test --project=studio",
     "pretest:lab-real": "npm run build",
     "test:lab-real": "node tests/run-lab-real.mjs"
   },

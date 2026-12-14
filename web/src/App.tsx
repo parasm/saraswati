@@ -19,6 +19,8 @@ import { gbNumber } from './lib/format';
 import { useStore } from './lib/store';
 import { isActive, labStore, refreshLab } from './lab/lab';
 import { LabScreen } from './lab/LabScreen';
+import { StudioScreen } from './studio/StudioScreen';
+import { isActive as studioActive, refreshStudio, studioStore } from './studio/studio';
 import { MachineScreen } from './screens/MachineScreen';
 import { ModelsScreen } from './screens/ModelsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -30,6 +32,7 @@ import {
   IconMachine,
   IconModels,
   IconSettings,
+  IconStudio,
   IconTools,
   LotusMark,
   Strings,
@@ -42,6 +45,7 @@ const NAV: { screen: Screen; label: string; icon: ReactNode; key?: string }[] = 
   { screen: 'machine', label: 'Machine', icon: <IconMachine />, key: '3' },
   { screen: 'tools', label: 'Tools', icon: <IconTools />, key: '4' },
   { screen: 'settings', label: 'Settings', icon: <IconSettings />, key: '5' },
+  { screen: 'studio', label: 'Studio', icon: <IconStudio /> },
   { screen: 'lab', label: 'Lab', icon: <IconLab /> },
 ];
 
@@ -186,6 +190,17 @@ function Shell() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // So is a picture or clip being made in the Studio.
+  const studioJob = useStore(studioStore, (s) => s.status?.active ?? null);
+  const studioRunning = studioActive(studioJob);
+  useEffect(() => {
+    void refreshStudio();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshStudio();
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     document.title = waiting > 0 ? `(${waiting}) Approval needed · Saraswati` : 'Saraswati';
   }, [waiting]);
@@ -271,6 +286,12 @@ function Shell() {
                   <span className="sr-only">A job is running</span>
                 </span>
               )
+            ) : item.screen === 'studio' ? (
+              studioRunning && (
+                <span className="nav-badge nav-badge-dot" title="The Studio is making something" data-testid="nav-studio-running">
+                  <span className="sr-only">Something is being made</span>
+                </span>
+              )
             ) : (
               item.key && <kbd>Ctrl {item.key}</kbd>
             )}
@@ -303,6 +324,7 @@ function Shell() {
         {route.screen === 'machine' && <MachineScreen />}
         {route.screen === 'tools' && <ToolsScreen />}
         {route.screen === 'settings' && <SettingsScreen />}
+        {route.screen === 'studio' && <StudioScreen id={route.id} />}
         {route.screen === 'lab' && <LabScreen jobId={route.id} />}
       </main>
 

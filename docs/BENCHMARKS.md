@@ -13,6 +13,7 @@ the models are compared on the same footing.
 | **Daily driver (the default model)** | `gemma4:12b-it-qat` at 64k context | 53 tokens/s; passed every multi-step task in four rounds (32/32) and 10/10 tool cases; reads images; its context is almost free in memory (see below) |
 | Small and fast | `qwen3.5:4b-q4_K_M` at 32k | 111 tokens/s, loads in 3 seconds; 23/24 multi-step tasks; the base for fine-tuning |
 | Strongest, all on the GPU | `bonsai-2:27b` at 32k | A 27B model in 9.5 GB; 44 tokens/s; 32/32 multi-step tasks |
+| Newest and strongest, large for this PC | `qwen4-35b-a3b` (llama.cpp, experts of 26 layers in RAM, lookup table on disk) at 32k | 47 tokens/s; 8/8 and 10/10; holds about 15 GB of system RAM and 13 GB of the card while loaded (added 2026-12-14, see below) |
 | Strongest overall | `qwen3.6-35b-a3b` (llama.cpp, experts of 24 layers in RAM) at 32k | 58 tokens/s when the CPU is otherwise idle; 8/8 and 10/10; needs about 10 GB of system RAM while loaded |
 | Alternative daily driver | `qwen3.5:9b-q4_K_M` at 64k | Faster (69 tokens/s) but missed the same task in all three rounds (21/24) |
 | Vision | covered by the daily driver | Every model here except the llama.cpp ones (no projector file downloaded) accepts images |
@@ -167,6 +168,47 @@ system RAM and everything else on the GPU. At 32k context:
 The brief's lead said this model "wants 32 GB or more of system RAM". On 31.1 GiB with a
 desktop running it runs well when the PC is otherwise quiet, and is the best model here by
 these tests. It is not the default because of the RAM pressure.
+
+## Qwen4 35B-A3B (added 2026-12-14)
+
+`saraswati bench qwen4-35b-a3b`, thinking off, 32,768 tokens of context, started with
+`--n-cpu-moe 26 --load-mode mmap --lazy-mode on` (DECISIONS D-027 has the other settings
+tried):
+
+| Model | Context | Load (s) | First token (ms) | Tokens/s | Prompt tokens/s | Peak VRAM (MiB) | Ten tool cases | Eight multi-step tasks |
+|---|---|---|---|---|---|---|---|---|
+| `qwen4-35b-a3b` | 32768 | 0.3 (already in memory; about 11 s from the disk cache) | 255 | 46.9 | 135 | 13733 | 10/10 | 8/8 in 76 s |
+
+It is a little slower than `qwen3.6-35b-a3b` (58 tokens/s) and uses more memory: the model is
+24.7 GB against 22.1 GB, and llama-server held 14.8 GB of system RAM while it was loaded.
+
+## The Studio: pictures and clips (added 2026-12-14)
+
+Timed through `saraswati studio` on the same PC (stable-diffusion.cpp `master-1243-999f489`,
+weights parked in system RAM between uses). "First" includes unloading the chat model,
+starting the runtime and loading the model; "warm" is the next one with the same model.
+
+| Model | What | First | Warm |
+|---|---|---|---|
+| Z-Image Turbo (Q8_0) | 1024 x 1024 picture, 9 steps | 47 s | 11 s (about 1.05 s a step) |
+| Z-Image Turbo | 1344 x 768 picture | 37 s | not timed |
+| FLUX.3 Image Klein (Q8_0) | 1024 x 1024 picture, 16 steps | 46 s | 20 s |
+| FLUX.3 Image Klein | changing a 1024 x 1024 picture | 39 s | not timed |
+| FLUX.2 klein 4B (Q8_0) | 1024 x 1024 picture, 4 steps | 22 s | 10 s |
+| FLUX.2 klein 4B | 768 x 768 picture (the browser test) | 8 s | 3 s |
+| FastWan 2.2 5B (Q8_0) | 3 s clip, 832 x 480, 73 frames | 106 s | 46 to 56 s |
+| FastWan 2.2 5B | 5 s clip, 1280 x 704, 121 frames | 320 s | 280 to 315 s |
+| LTX-2.5 distilled (Q4_K_M) | 3 s clip, 768 x 512, 73 frames | 63 s | not timed |
+| LTX-2.5 distilled | 5 s clip, 768 x 512, 121 frames | 89 s | 66 s |
+| LTX-2.5 distilled | 5 s clip, 1280 x 704, 121 frames | not timed | 174 s |
+| LTX-2.5 distilled | 3 s clip starting from a picture, 768 x 512 | not timed | 106 s |
+
+For FastWan most of the time is not drawing but decoding: at 720p the three sampling steps
+took 41 s and the VAE 273 s. Decoding in 512-pixel tiles, 256-pixel tiles or in one piece
+made no real difference at 720p (258, 273 and 243 s); 512-pixel tiles were the quickest at
+480p and are what the Studio uses. With a chat model still answering (5.5 GB of the card
+free) a Z-Image picture took 42 s instead of 11, which is why the Studio refuses instead of
+sharing the card.
 
 ## What was not measured
 

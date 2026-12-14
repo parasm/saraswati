@@ -28,6 +28,10 @@ export default defineConfig<{ realLab: boolean }>({
     // A phone in the hand: 390x844, touch, and the browser's mobile viewport rules.
     { name: 'phone', testMatch: 'phone.spec.ts', use: PHONE },
     { name: 'screenshots', testMatch: 'screenshots.spec.ts' },
+    // A real picture made on the GPU through the Studio screen (under a minute once the model is loaded).
+    // No retry: nothing here depends on what a chat model happens to answer, and a retry once hid
+    // a real fault (a finished picture that the screen never showed).
+    { name: 'studio', testMatch: 'studio.spec.ts', retries: 0 },
     // Real fine-tune jobs on the GPU (minutes). Opt-in: listed only when LAB_REAL=1, which
     // `npm run test:lab-real` sets.
     ...(process.env.LAB_REAL === '1' ? [{ name: 'lab-real', testMatch: 'lab-real.spec.ts', retries: 0, use: { realLab: true } }] : []),

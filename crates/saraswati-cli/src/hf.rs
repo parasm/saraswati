@@ -38,9 +38,9 @@ pub enum HfCommand {
         /// Name for the model in Saraswati (default: from the file name).
         #[arg(long)]
         name: Option<String>,
-        /// Context window in tokens.
-        #[arg(long, default_value_t = 16384)]
-        ctx: u32,
+        /// Context window in tokens (default: the catalog's setting for this model, else 16384).
+        #[arg(long)]
+        ctx: Option<u32>,
         /// `llamacpp` runs the file in place; `ollama` copies it into Ollama's store.
         #[arg(long, default_value = "llamacpp")]
         provider: String,
@@ -198,6 +198,19 @@ pub async fn run(app: Arc<Saraswati>, command: HfCommand) -> Result<i32> {
                 },
             };
             println!("downloaded {}", path.display());
+            // A model from Saraswati's own list brings the rest of what it needs: the other
+            // parts of a split file, its vision projector, and the flags it is started with.
+            let known = catalog::for_hf_file(&repo, &file);
+            if let Some(entry) = &known {
+                for extra in &entry.hf_extra_files {
+                    let path = download_with_bar(&client, &repo, extra).await?;
+                    println!("downloaded {}", path.display());
+                }
+                if let Some(caveat) = &entry.caveat {
+                    eprintln!("note: {caveat}");
+                }
+            }
+            let mmproj = mmproj.or_else(|| known.as_ref().and_then(|e| e.hf_mmproj.clone()));
             let projector = match &mmproj {
                 Some(projector) => {
                     let path = download_with_bar(&client, &repo, projector).await?;
@@ -209,16 +222,19 @@ pub async fn run(app: Arc<Saraswati>, command: HfCommand) -> Result<i32> {
             if no_register {
                 return Ok(0);
             }
-            let name = name.unwrap_or_else(|| default_name(&file));
+            let name = name
+                .or_else(|| known.as_ref().map(|e| e.name.clone()))
+                .unwrap_or_else(|| default_name(&file));
             let settings = app
                 .register_gguf(GgufRegistration {
                     name: name.clone(),
                     path,
                     provider,
-                    ctx,
+                    ctx: ctx.or(known.as_ref().map(|e| e.default_ctx)).unwrap_or(16384),
                     origin: Some(format!("huggingface:{repo}/{file}")),
-                    n_cpu_moe,
+                    n_cpu_moe: n_cpu_moe.or(known.as_ref().and_then(|e| e.n_cpu_moe)),
                     mmproj: projector,
+                    extra_args: known.as_ref().map(|e| e.extra_args.clone()).unwrap_or_default(),
                     ..Default::default()
                 })
                 .await?;

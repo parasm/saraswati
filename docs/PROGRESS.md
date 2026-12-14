@@ -1,9 +1,11 @@
 # Progress
 
-> **Resume here:** the build is finished. `v1` and `v2` are tagged; `scripts/accept.sh all` passes 19 of 19
-> (2026-12-14). Read `docs/FINAL_REPORT.md` first: it lists what is not verified and what needs the owner
-> (phone firewall rule via `scripts\admin-lan.cmd`, EXPO in the BIOS, looking at the app on the real screen).
-> Next real work, if asked: a Lab run on a larger base, and the open items in section 6 of that report.
+> **Resume here:** the build is finished and has been extended once since. `v1` and `v2` are tagged;
+> the Studio (pictures and clips) and Qwen4 were added on 2026-12-14 at the owner's request, and
+> `scripts/accept.sh all` then gave: 20 passed, 0 failed, 0 skipped. Read
+> `docs/FINAL_REPORT.md` first (section 7 is the addition). Still needing the owner: looking at the
+> app and a clip on the real screen and phone, EXPO in the BIOS. Next real work, if asked: a
+> "make a picture" tool for chat, sound for LTX-2.5 clips (needs ffmpeg), a Lab run on a larger base.
 
 Append-only below. Newest entries at the bottom.
 
@@ -384,3 +386,116 @@ effect and that the result loads and replies, and says so in a comment.
   output is in `FINAL_REPORT.md`. Unit tests: 150 (core 118, bridge 25, mcp-test 4, cli 2, server 1).
 - Not done: a run on the 2B or 4B base (a download I attempted for the 2B was not permitted
   in this session; it is the owner's choice).
+
+## 2026-12-14, the Studio (pictures and clips) and Qwen4, at the owner's request
+
+**Asked:** "add and download the latest image and video generating models", then "it's also
+okay to have some models that are too big or will run slow, just note that in the UI (maybe I
+want the option of one pass of a very strong LLM)". Before that, in the same session: the
+firewall rule for phone access was added with `scripts\admin-lan.ps1` (elevated), local-network
+access switched on, and the server answered on 192.168.1.170:7777.
+
+**What I did.**
+- Research by three subagents against live pages (models, runtimes, licences), then every
+  file name, size, gating flag and licence tag re-read from the Hugging Face API here.
+- Runtime: stable-diffusion.cpp `master-1243-999f489` unpacked into `tools/sd.cpp`, both
+  archives equal to GitHub's published SHA-256 (D-026).
+- `studio.rs` (models, downloads, one generation at a time), the `generations` table,
+  `saraswati studio ...`, `/api/studio/...`, the Studio screen, acceptance check 20.
+- Five models downloaded and run: Z-Image Turbo, FLUX.3 Image Klein, FLUX.2 klein 4B
+  (pictures), FastWan 2.2 5B and LTX-2.5 distilled (clips). Qwen4-35B-A3B downloaded,
+  tuned and benchmarked (D-027). Warnings for large or slow models and sizes in the UI.
+
+**Evidence** (real output, trimmed):
+
+```
+$ saraswati studio image "A white lotus floating on a still pond at dawn, ..." -m z-image-turbo --seed 7
+picture made in 47 s: C:\Users\paras\.saraswati\studio\9a061132-....png      (first: model loading)
+picture made in 11 s: C:\Users\paras\.saraswati\studio\eb6d51c6-....png      (same seed: identical file)
+$ saraswati studio image ... -m flux3-klein      picture made in 46 s, then 20 s
+$ saraswati studio image ... -m flux2-klein-4b   picture made in 22 s, then 10 s
+$ saraswati studio image "Change the scene to night: ..." -m flux3-klein --image lotus.png
+picture made in 39 s
+$ saraswati studio video "A slow push in on a white lotus ..." -m fastwan22-5b --seconds 3
+clip made in 106 s            (warm: 46 to 56 s; 5 s at 720p: 320 s)
+$ saraswati studio video ... -m ltx25-distilled
+clip made in 89 s             (5 s at 768 x 512; warm 66 s; 720p 174 s)
+$ saraswati studio pull ltx25-distilled
+[1/1] gemma4-12b-with-proj-ltx-2.5-Q4_K.gguf   making it smaller (a few minutes)
+LTX-2.5 (distilled) is downloaded (24.1 GB)           (193 s; identical to a hand conversion)
+$ saraswati studio image ...       # while a chat reply was still being written
+failed: a chat reply is still being written by gemma4:12b-it-qat, so the GPU is not free. Wait for it to finish, or stop it, then try again.
+$ saraswati bench qwen4-35b-a3b
+qwen4-35b-a3b: agent tasks 8/8 in 76 s
+qwen4-35b-a3b @ 32768: load 0.3 s, first token 255 ms, 46.9 tok/s, peak VRAM 13733 MiB
+qwen4-35b-a3b: tool calling 10/10
+```
+
+Clips were opened in headless Chromium (`web/tests/frame-of-clip.mjs`): 832 x 480, 3.04 s;
+1280 x 704, 5.04 s; 768 x 512, 5.04 s. Frames and pictures were looked at; screenshots of the
+Studio screen are in `docs/screenshots/studio*.png` and `phone-studio.png`.
+
+```
+$ scripts/accept.sh all
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model gemma4:12b-it-qat is installed
+PASS  04 gpu             gemma4:12b-it-qat is entirely on the GPU (8098498476 bytes) at its configured context of 65536
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-9076; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word marigoldsaffron (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-user rows
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 0 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 7 installed models have speed and tool-calling rows
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 38 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 1 (Mean response length 47.0 (was 406.0), PIQA acc_norm 0.6578 (was 0.6931)); saved locally, labelled modified; through llama-server its three answers total 20 characters against 4038 for the unmodified model
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+PASS  17 hf              search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+---
+20 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+**Found on the way.**
+- In the full run above, check 20 passed only because the browser test was allowed one retry:
+  on its first try the screen stayed on "Finishing the picture" for five minutes although the
+  picture had been made. Cause: the page asks for progress every 0.8 s and for the Studio's
+  status every 4 s; when the status answer was the first to say "nothing is being made", the
+  progress questions stopped and the result was never fetched (about one picture in five).
+  Fixed in `StudioScreen.tsx` (it now asks once more how the generation ended), with a test
+  that plays that exact order under a controlled clock: it failed 3 of 3 times without the fix
+  and passes with it. The Studio tests no longer get a retry. Rechecked afterwards:
+
+  ```
+  $ scripts/accept.sh build ui studio
+  PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+  PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+  PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+  ---
+  3 passed, 0 failed, 0 skipped (logs: target/accept/)
+  ```
+- Right after a picture the Models screen said the two 35B chat models "won't fit": the idle
+  image runtime was holding 9 GB of RAM that it gives back as soon as chat asks. That memory
+  now counts as available (checked: "needs RAM offload" again with the runtime idle).
+- Qwen4's first settings (from the research) loaded its lookup table and draft head in a way
+  that left 0.4 GB of the card and 0.5 GB of RAM free. Four settings were measured; the
+  registered one leaves 2.5 GB of the card free (D-027).
+- For FastWan the slow part is decoding, not drawing: 273 of 320 s at 720p. Tile size does
+  not change that. LTX-2.5 is faster at 720p (174 s).
+- A chat reply was being written on the owner's phone session while the first picture was
+  made; with 5.5 GB of the card free the picture took 42 s instead of 11. The Studio now
+  refuses in that case and says why.
+- The server started for phone access earlier in the session was no longer running an hour
+  later (its window was closed, or it ended; there is no log to say which). The new build was
+  installed with `scripts\release.ps1` and the server started again, not elevated.
+
+**Not done, or not checked.** Sound for LTX-2.5 clips (needs ffmpeg). A "make a picture" tool
+for chat (the owner had asked a chat model for a picture; chat cannot call the Studio yet).
+Playback of a clip on the phone. Reading the FLUX licence text (gated repository). Longer
+clips than 5 seconds. This session's shell was elevated, so its test runtimes were too; they
+were stopped at the end.

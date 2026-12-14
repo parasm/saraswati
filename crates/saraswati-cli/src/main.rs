@@ -1,4 +1,4 @@
-//! `saraswati`: doctor | probe | runtime | models | chat | bench | serve, plus the small commands
+//! `saraswati`: doctor | probe | runtime | models | chat | bench | serve | studio, plus the small commands
 //! that make everything checkable from a terminal (conversations, audit, config, mcp).
 
 mod admin;
@@ -6,6 +6,7 @@ mod chat;
 mod hf;
 mod lab;
 mod ops;
+mod studio;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -85,6 +86,11 @@ enum Command {
         #[command(subcommand)]
         command: lab::LabCommand,
     },
+    /// The Studio: make pictures and short clips, and manage the models that make them.
+    Studio {
+        #[command(subcommand)]
+        command: studio::StudioCommand,
+    },
     /// MCP servers whose tools Saraswati can use.
     Mcp {
         #[command(subcommand)]
@@ -139,6 +145,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Mcp { command } => ops::mcp_command(Arc::new(Saraswati::open()?), command).await,
         Command::Hf { command } => hf::run(Arc::new(Saraswati::open()?), command).await,
         Command::Lab { command } => lab::run(Arc::new(Saraswati::open()?), command).await.map(|()| 0),
+        Command::Studio { command } => studio::run(Arc::new(Saraswati::open()?), command).await,
         Command::Tool { command } => ops::tool_command(Arc::new(Saraswati::open()?), command).await,
     }
 }

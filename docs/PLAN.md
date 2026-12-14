@@ -80,5 +80,9 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Hugging Face integration: search, files, verified download, optional token (DECISIONS D-014)
 - [x] Hugging Face section in the UI
 - [x] Web UI reachable from a phone on the same Wi-Fi: switch, QR link, phone layout (DECISIONS D-015)
-- [ ] Phone access checked on a real phone (needs the owner: run `scripts\admin-lan.ps1` elevated)
+- [x] Firewall rule for phone access added (`scripts\admin-lan.ps1`, run elevated on 2026-12-14); the server answers on the network address
+- [ ] Phone access looked at on the real phone (the owner)
 - [x] `apps` tool set: list installed applications, start one with at most one address or document (DECISIONS D-016)
+- [x] The Studio: pictures and short clips made on this PC (stable-diffusion.cpp `sd-server`), five models downloaded, acceptance check 20 (DECISIONS D-026)
+- [x] Large or slow models are allowed when the UI says so: a warning on the model, and on a slow size (DECISIONS D-026, D-027)
+- [x] Qwen4-35B-A3B as the strongest chat model that runs here, with its warning (DECISIONS D-027)

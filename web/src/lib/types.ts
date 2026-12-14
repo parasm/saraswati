@@ -55,6 +55,8 @@ export interface InstalledModel {
   role: string | null;
   label: string | null;
   origin: string | null;
+  /** A warning from the catalog: the model is large or slow for this machine. */
+  caveat?: string | null;
   capabilities: string[] | null;
   max_context: number | null;
   thinking_optional: boolean | null;
@@ -95,6 +97,10 @@ export interface CatalogEntry {
   notes: string;
   hf_repo?: string;
   hf_file?: string;
+  /** Everything that is downloaded, when that is more than what is held in memory (`file_gb`). */
+  download_gb?: number;
+  /** A warning: the model is large or slow for this machine, and what to expect. */
+  caveat?: string;
 }
 
 export interface Recommended {

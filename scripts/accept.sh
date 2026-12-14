@@ -3,7 +3,8 @@
 #
 #   scripts/accept.sh v1            checks 1-13
 #   scripts/accept.sh all           checks 1-16, plus the extra checks
-#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network, 19: applications)
+#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network, 19: applications,
+#                                   20: the Studio)
 #   scripts/accept.sh <name>...     only the named checks (for example: build probe)
 #
 # One line per check: PASS, FAIL or SKIP with a reason. Exit status is non-zero if any check
@@ -595,6 +596,83 @@ lab_ready() {
   [ "$ready" = "true" ] || { MSG="the $tool environment is not set up: run \`saraswati lab setup $tool\` once (it downloads several GB)"; return 1; }
 }
 
+check_studio() {
+  local t="$TMPROOT/studio" status picture clip made state dims busy pid waited copy ext="" notes=""
+  new_env studio || return 1
+  mkdir -p "$t"
+  status="$(saraswati studio status --json)" || { MSG="saraswati studio status failed"; return 1; }
+  [ "$(printf '%s' "$status" | jq_js 'd.runtime.installed')" = "true" ] \
+    || { MSG="the image and video runtime (stable-diffusion.cpp) is not unpacked in tools/sd.cpp"; return 1; }
+  # Every model states its licence, and one that is not plainly open says what that means in words.
+  [ "$(printf '%s' "$status" | jq_js 'd.models.length >= 2 && d.models.every(m => m.licence && (["Apache-2.0","MIT"].includes(m.licence) || m.licence_note))')" = "true" ] \
+    || { MSG="a Studio model has no licence, or a restricted licence without its terms in words"; return 1; }
+  # The fastest downloaded picture model, and a clip model if one is here.
+  picture="$(printf '%s' "$status" | jq_js '(["flux2-klein-4b","z-image-turbo","flux3-klein"].map(id => d.models.find(m => m.id === id && m.installed)).find(Boolean) || {}).id || ""')"
+  clip="$(printf '%s' "$status" | jq_js '(d.models.find(m => m.kind === "video" && m.installed) || {}).id || ""')"
+  [ -n "$picture" ] || { MSG="no picture model is downloaded (saraswati studio pull z-image-turbo)"; return 1; }
+  # A request the model cannot serve is refused with the reason, before the GPU is touched.
+  busy="$(saraswati studio image "a lotus" -m "$picture" --width 1000 2>&1)" && { MSG="a width that is not a multiple of 32 was accepted"; return 1; }
+  case "$busy" in *"multiples of 32"*) ;; *) MSG="a bad size was refused without saying why: $busy"; return 1 ;; esac
+
+  # A real picture, made on the GPU, of the size that was asked for.
+  made="$(saraswati studio image "A white lotus floating on a still pond at dawn, soft golden light" -m "$picture" --width 768 --height 768 --seed 7 -o "$(winpath "$t/lotus.png")" --json)" \
+    || { MSG="the picture was not made: $(printf '%s' "$made" | jq_js 'd.generation.error' 2>/dev/null)"; return 1; }
+  state="$(printf '%s' "$made" | jq_js 'd.generation.status + " seed " + d.generation.params.seed')"
+  [ "$state" = "succeeded seed 7" ] || { MSG="the picture ended as: $state"; return 1; }
+  dims="$(node -e 'const b = require("fs").readFileSync(process.argv[1]); console.log(b.subarray(1, 4).toString() + " " + b.readUInt32BE(16) + "x" + b.readUInt32BE(20));' "$(winpath "$t/lotus.png")" | tr -d '\r')"
+  echo "picture: $dims, $(wc -c <"$t/lotus.png") bytes"
+  [ "$dims" = "PNG 768x768" ] || { MSG="the picture file is not a 768 x 768 PNG ($dims)"; return 1; }
+  [ "$(wc -c <"$t/lotus.png")" -gt 100000 ] || { MSG="the picture file is suspiciously small"; return 1; }
+
+  # The GPU is handed back: chat answers again afterwards.
+  saraswati chat -m "$MODEL" --tools none --no-think "Say OK." >/dev/null \
+    || { MSG="chat did not answer after the Studio used the GPU"; return 1; }
+
+  if [ -n "$clip" ]; then
+    # A real one-second clip. While it is being made, chat is refused and says why.
+    saraswati studio video "A white lotus on a still pond, mist drifting across the water" -m "$clip" --seconds 1 --seed 7 -o "$(winpath "$t/lotus.webm")" --json >"$t/clip.json" 2>"$t/clip.err" &
+    pid=$!
+    waited=0
+    while [ "$(saraswati studio status --json | jq_js 'd.active ? d.active.status : "none"')" != "running" ]; do
+      sleep 1; waited=$((waited + 1))
+      kill -0 "$pid" 2>/dev/null || break
+      [ "$waited" -lt 60 ] || break
+    done
+    busy="$(saraswati chat -m "$MODEL" --tools none --no-think "Say OK." 2>&1)"
+    wait "$pid" || { MSG="the clip was not made: $(jq_js 'd.generation.error' <"$t/clip.json" 2>/dev/null) $(tail -1 "$t/clip.err")"; return 1; }
+    echo "chat while the clip was being made: $busy"
+    case "$busy" in *"Studio is making"*) ;; *) MSG="chat was not refused while the Studio had the GPU: $busy"; return 1 ;; esac
+    dims="$(node -e 'const b = require("fs").readFileSync(process.argv[1]); console.log(b.subarray(0, 4).toString("hex") + " " + b.length);' "$(winpath "$t/lotus.webm")" | tr -d '\r')"
+    echo "clip: $dims bytes, $(jq_js 'd.generation.progress.frame_count + " frames at " + d.generation.progress.fps + " fps"' <"$t/clip.json")"
+    case "$dims" in "1a45dfa3 "*) ;; *) MSG="the clip file is not a WebM file ($dims)"; return 1 ;; esac
+    [ "${dims#* }" -gt 50000 ] || { MSG="the clip file is suspiciously small"; return 1; }
+    notes="a 1-second clip ($clip) while chat was refused with the reason; "
+  else
+    notes="no clip model is downloaded, so no clip was made; "
+  fi
+
+  # What was made is listed, and removing one deletes its file.
+  [ "$(saraswati studio list --json | jq_js 'd.filter(g => g.status === "succeeded").length')" -ge 1 ] \
+    || { MSG="the finished picture is not in the list"; return 1; }
+  saraswati studio rm "$(printf '%s' "$made" | jq_js 'd.generation.id')" >/dev/null || { MSG="removing the picture failed"; return 1; }
+  [ ! -f "$SARASWATI_DATA_DIR/studio/$(printf '%s' "$made" | jq_js 'd.generation.file')" ] \
+    || { MSG="the picture's file was still there after it was removed"; return 1; }
+
+  # The Studio screen in a headless browser, against a copy of this build: a real picture again.
+  copy="$SARASWATI_ROOT/target/ui-test/studio"
+  [ -f "$SARASWATI_ROOT/target/release/saraswati.exe" ] && ext=".exe"
+  mkdir -p "$copy"
+  for tool in saraswati saraswati-sauron-bridge saraswati-mcp-test; do
+    cp -f "$SARASWATI_ROOT/target/release/$tool$ext" "$copy/" || { MSG="could not copy $tool to $copy (is an old test server still running?)"; return 1; }
+  done
+  (unset SARASWATI_DATA_DIR SARASWATI_PROJECT_DIR; cd web && SARASWATI_UI_BINARY="$(winpath "$copy/saraswati$ext")" npm run test:studio) \
+    || { MSG="the Studio screen test failed (see target/accept/studio.log)"; return 1; }
+  # Leave the GPU as it was found.
+  saraswati studio stop >/dev/null 2>&1
+  saraswati models unload >/dev/null 2>&1
+  MSG="a 768 x 768 picture ($picture) from the command line and from the Studio screen; ${notes}chat answers again afterwards"
+}
+
 check_finetune_smoke() {
   local t="$TMPROOT/finetune-smoke" r listed
   new_env finetune-smoke || return 1
@@ -690,7 +768,7 @@ check_import() {
 V1_CHECKS="build probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench ui"
 V2_CHECKS="finetune-smoke heretic-smoke import"
 # Not in the brief: features the owner added later. Run with `extra`, or as part of `all`.
-EXTRA_CHECKS="hf lan apps"
+EXTRA_CHECKS="hf lan apps studio"
 ALL_CHECKS="$V1_CHECKS $V2_CHECKS $EXTRA_CHECKS"
 
 number_of() {

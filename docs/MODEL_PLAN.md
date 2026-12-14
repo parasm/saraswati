@@ -114,6 +114,9 @@ and are not counted against the model budget.
   score is below Gemma 4 12B's, so it adds size without adding what this project needs.
 - **Not for this machine:** Qwen4-35B-A3B (37 GB at 4-bit, released ten days ago), Kimi
   K2.x/K3, Llama 4-class models.
+  *Changed on 2026-12-14:* the owner allowed models that are large or slow as long as the UI
+  says so, and Qwen4-35B-A3B turned out to need 24.7 GB in memory, not 37 (the rest is a
+  lookup table read from the disk). It was added with a warning; see `DECISIONS.md` D-027.
 
 ## Open point for Phase 7 (fine-tuning)
 

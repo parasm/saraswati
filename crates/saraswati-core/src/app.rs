@@ -315,6 +315,7 @@ pub struct Budget {
     /// Free VRAM plus what Saraswati's own loaded models hold: what a newly loaded model could use.
     pub vram_budget_gb: f64,
     pub ram_total_gb: f64,
+    /// Available now, plus what an idle image and video runtime would give back.
     pub ram_available_gb: f64,
 }
 
@@ -341,19 +342,53 @@ impl Saraswati {
                 ours += models.iter().map(|m| m.size_vram_bytes).sum::<u64>();
             }
         }
+        // The image and video runtime keeps its last model in system RAM for a few minutes, and
+        // is stopped the moment a chat model is wanted. Unless it is making something right
+        // now, what it holds is therefore available to a chat model: without this, the large
+        // models read "won't fit" for five minutes after every picture.
+        let studio_ram = if crate::studio::active(&self.store).is_none() {
+            tokio::task::spawn_blocking(|| {
+                crate::runtime::managed_memory(crate::runtime::SD_NAME, crate::runtime::SD_PROGRAM)
+            })
+            .await
+            .unwrap_or(0)
+        } else {
+            0
+        };
         let gb = |bytes: u64| bytes as f64 / 1e9;
         Budget {
             vram_total_gb: gb(total),
             vram_free_gb: gb(free),
             vram_budget_gb: gb((free + ours).min(total)),
             ram_total_gb: gb(ram_total),
-            ram_available_gb: gb(ram_available),
+            ram_available_gb: gb((ram_available + studio_ram).min(ram_total)),
         }
     }
 
-    /// Unloads every chat model Saraswati's runtimes hold, and returns what was unloaded.
+    /// Frees the GPU of everything Saraswati put there: every chat model, and the image and
+    /// video runtime unless it is in the middle of making something. Returns what was unloaded.
     /// Only Saraswati's own runtimes are touched, never another program's use of the GPU.
     pub async fn unload_all(&self) -> Vec<String> {
+        let mut unloaded = self.unload_chat_models().await;
+        if crate::studio::active(&self.store).is_none() && crate::runtime::stop_sd_server() {
+            unloaded.push("image and video runtime".into());
+        }
+        unloaded
+    }
+
+    /// The chat models Saraswati's own runtimes hold right now.
+    pub async fn loaded_chat_models(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for provider in self.providers().unwrap_or_default() {
+            if let Ok(models) = provider.loaded().await {
+                names.extend(models.into_iter().map(|m| m.name));
+            }
+        }
+        names
+    }
+
+    /// Unloads every chat model Saraswati's runtimes hold, and returns what was unloaded.
+    pub async fn unload_chat_models(&self) -> Vec<String> {
         let mut unloaded = Vec::new();
         for provider in self.providers().unwrap_or_default() {
             if let Ok(models) = provider.loaded().await {
@@ -407,16 +442,36 @@ impl Saraswati {
         }
     }
 
+    /// Refuses while the Studio is making a picture or clip and `provider` is one of Saraswati's
+    /// own runtimes: loading a chat model beside it would slow both to a crawl or fail.
+    pub fn refuse_while_studio_busy(&self, provider: &str) -> Result<()> {
+        let managed = self.settings.providers()?.iter().any(|c| c.name == provider && c.managed);
+        if !managed {
+            return Ok(());
+        }
+        match crate::studio::active(&self.store) {
+            None => Ok(()),
+            Some(generation) => Err(AppError::Other(format!(
+                "the Studio is making {} and has the GPU. Wait for it to finish, or stop it on the Studio screen, then ask again.",
+                if generation.kind == "video" { "a clip" } else { "a picture" }
+            ))),
+        }
+    }
+
     /// Makes sure the runtime for `resolved` is up and holds the GPU alone: one model at a time.
     /// Managed runtimes are started on demand; a llama-server model is (re)started with its own flags.
     pub async fn prepare_model(&self, resolved: &ResolvedModel) -> Result<()> {
         // A Lab job holds the GPU by itself; loading a chat model beside it would make both fail.
         self.refuse_while_lab_busy(resolved.provider.name())?;
+        self.refuse_while_studio_busy(resolved.provider.name())?;
         let configs = self.settings.providers()?;
         let Some(config) = configs.iter().find(|c| c.name == resolved.provider.name()) else { return Ok(()) };
         if !config.managed {
             return Ok(());
         }
+        // An idle image and video runtime keeps its last model in memory for a few minutes;
+        // a chat model needs that room now.
+        crate::runtime::stop_sd_server();
         match config.kind.as_str() {
             "ollama" => {
                 // A llama-server Saraswati started would be holding VRAM; stop it first.
@@ -513,6 +568,8 @@ pub struct GgufRegistration {
     pub cpu_moe: bool,
     pub kv_cache: Option<String>,
     pub mmproj: Option<std::path::PathBuf>,
+    /// Further llama-server flags (from the catalog, never from a request).
+    pub extra_args: Vec<String>,
 }
 
 /// Model names become part of command lines and API paths, so they are kept simple.
@@ -536,6 +593,7 @@ impl Saraswati {
             cpu_moe,
             kv_cache,
             mmproj,
+            extra_args,
         } = registration;
         if !valid_model_name(&name) {
             return Err(AppError::Other(
@@ -576,7 +634,7 @@ impl Saraswati {
                     cpu_moe,
                     kv_cache_type: kv_cache,
                     mmproj,
-                    extra_args: Vec::new(),
+                    extra_args,
                 };
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 settings.notes = Some(serde_json::json!({ "llama_server": spec, "size_bytes": size }));

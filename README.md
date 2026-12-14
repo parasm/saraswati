@@ -71,6 +71,12 @@ To update a runtime (Ollama, llama.cpp), unpack the new release over `tools\olla
   of its experts in system RAM):
   `saraswati models import C:\path\model.gguf --name big --provider llamacpp --ctx 32768 --n-cpu-moe 20`.
   Saraswati starts `llama-server` with those flags whenever the model is used.
+- **A model that is large or slow for this PC** is allowed, and says so: its card carries a
+  warning with what to expect. The strongest one that runs here is Qwen4 35B-A3B
+  (`qwen4-35b-a3b`, 37 GB on disk): Models screen, "Recommended for this machine", Download; or
+  `saraswati hf pull unsloth/Qwen4-35B-A3B-GGUF UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`,
+  which also fetches the second part and the vision file and registers the model with the
+  flags it needs. It is already downloaded on this PC.
 - Measure it: `saraswati bench <name>` (or "Benchmark now"). Make it the default:
   `saraswati models default <name>`.
 
@@ -170,6 +176,44 @@ minutes for a 4B model on a faster card than this one. Heretic is `heretic-llm` 
 (AGPL-3.0-or-later), run as a separate program; its repository was archived in November 2026
 (`docs/DECISIONS.md` D-022).
 
+## Make pictures and clips (the Studio)
+
+The Studio screen makes a picture or a short silent clip from a description, on this PC. It
+uses [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), a native program
+like llama.cpp (no Python), which Saraswati starts when it is first needed.
+
+| Model | Makes | Licence | On disk | Measured on this PC |
+|---|---|---|---|---|
+| Z-Image Turbo (`z-image-turbo`) | pictures | Apache-2.0 | 9.4 GB | about 11 s a picture |
+| FLUX.3 Image Klein (`flux3-klein`) | pictures, and changes a picture you give it | FLUX Kommunity License (not open: non-commercial) | 9.0 GB | about 20 s a picture |
+| FLUX.2 klein 4B (`flux2-klein-4b`) | pictures, and changes a picture you give it | Apache-2.0 | 7.1 GB | about 10 s a picture |
+| FastWan 2.2 5B (`fastwan22-5b`) | clips up to 5 s, from text or starting from a picture | Apache-2.0 | 12.9 GB | about 50 s for 3 s at 480p; about 5 min for 5 s at 720p |
+| LTX-2.5 distilled (`ltx25-distilled`) | clips up to 5 s, from text or starting from a picture | LTX-2 Community License (not open: free below 10 million dollars of yearly revenue) | 24.1 GB | about 1 min for 5 s at 768 x 512; about 3 min at 720p. Large for this PC: holds about 17 GB of RAM while it works |
+
+- **In the app:** Studio, choose Picture or Clip, a model, describe it, "Make the picture".
+  The result appears beside the form and stays in the gallery ("Made here") until you delete
+  it. "More settings" has steps, the seed (same seed and settings, same result) and what to
+  leave out.
+- **From a terminal:** `saraswati studio image "a lotus on a still pond at dawn" -o lotus.png`,
+  `saraswati studio video "..." --seconds 3 -o clip.webm`,
+  `saraswati studio image "make it night" -m flux2-klein-4b --image lotus.png` (changes a
+  picture), `saraswati studio status | list | cancel`.
+- **Models:** all five are downloaded. `saraswati studio rm-model <id>` (or Remove on the Studio
+  screen) deletes one; `saraswati studio pull <id>` (or Download) fetches it again, resumable and
+  checked against the published SHA-256. LTX-2.5 is the exception in size: fetching it again
+  downloads 41 GB and then spends a few minutes making its text encoder smaller.
+- **One thing on the GPU at a time.** Making a picture or clip unloads the chat model first,
+  and chat is refused with the reason until it is finished; the first message afterwards loads
+  the chat model again. If a chat reply is still being written, the Studio says so and you
+  try again when it is done. A Lab job blocks both.
+- **Slow or large things say so.** A model or a size that is slow or heavy on this machine
+  carries a warning where you choose it (LTX-2.5 and the 720p clip sizes do). The first result after chatting is slower
+  than the rest, because the model has to load.
+- Clips are WebM files (VP8, no sound), which play in the app, in a browser and on Android.
+  To update the runtime, unpack a newer `sd-master-...-bin-win-cuda12-x64.zip` and
+  `cudart-sd-bin-win-cu12-x64.zip` from its releases page into `tools\sd.cpp`; the build this
+  was tested with is recorded in `docs/DECISIONS.md` D-026.
+
 ## Where data lives
 
 | What | Where |
@@ -183,14 +227,16 @@ minutes for a 4B model on a faster card than this one. Heretic is `heretic-llm` 
 | Lab jobs: logs, adapters, leftovers of failed runs | `%USERPROFILE%\.saraswati\lab\jobs` |
 | Base models the Lab downloaded | `%USERPROFILE%\.saraswati\lab\hf` |
 | The Lab's Python environments and package cache | `lab\finetune\.venv`, `lab\heretic\.venv`, `tools\uv-cache`, `tools\uv-python` in this folder |
+| Picture and clip models | `%USERPROFILE%\.saraswati\models\media` |
+| Pictures and clips you made | `%USERPROFILE%\.saraswati\studio` |
 | Models pulled through Ollama | `%USERPROFILE%\.ollama\models` |
 | Files tools may write | `%USERPROFILE%\saraswati-workspace` |
-| Runtimes (Ollama, llama.cpp, Node, uv, llmfit) | `tools\` in this folder |
+| Runtimes (Ollama, llama.cpp, stable-diffusion.cpp, Node, uv, llmfit) | `tools\` in this folder |
 | The installed app | `%LOCALAPPDATA%\Programs\Saraswati` |
 
 ## Uninstall cleanly
 
-1. Quit Saraswati from the tray, then `saraswati runtime stop`.
+1. Quit Saraswati from the tray, then `saraswati runtime stop` (Ollama, llama-server and the Studio runtime).
 2. Delete `%LOCALAPPDATA%\Programs\Saraswati` and the two "Saraswati" shortcuts (Desktop, Start menu).
 3. Delete `%USERPROFILE%\.saraswati` (Saraswati's data) and, if you want the models gone too,
    `%USERPROFILE%\.ollama`.
