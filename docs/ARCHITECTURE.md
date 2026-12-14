@@ -5,7 +5,7 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 ```
                        ┌──────────────── one UI, two ways in ────────────────┐
   saraswati (CLI)         │  browser at http://127.0.0.1:7777      Saraswati.exe   │
-  doctor, probe,       │  (also over Tailscale if switched on)  (Tauri shell:│
+  doctor, probe,       │  (phone on the Wi-Fi, if switched on)  (Tauri shell:│
   models, chat,        │                                         window+tray)│
   bench, serve, ...    └───────────────┬─────────────────────────────┬───────┘
         │                              │ HTTP + SSE, bearer token    │ runs the
@@ -39,7 +39,16 @@ One page. Decisions and their reasons are in `DECISIONS.md`; the assignment is `
 | `bridges/sauron` | MCP server (stdio) that turns Sauron's `sauron://` deeplinks into tools. |
 | `crates/saraswati-mcp-test` | Tiny MCP server for the acceptance check. |
 | `lab/` | Python via uv, one environment per tool (v2). |
-| `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push). |
+| `scripts/` | `accept.sh` (definition of done), `release.ps1` (build, install, shortcuts, push), `admin-lan.ps1` (the one elevated step: a firewall rule for phone access). |
+
+Inside `saraswati-core`, by file: `agent.rs` (the loop), `permissions.rs` and `direct.rs` (the
+safety boundary and the no-shell command checker), `tools.rs` and `apps.rs` (built-in tools,
+including listing and starting installed applications), `mcp.rs`, `providers/`, `runtime.rs`,
+`hf.rs` (Hugging Face search and verified downloads; download-only), `catalog.rs` (fit
+verdicts), `bench.rs` and `bench_agent.rs`, `probe.rs`, `store.rs`, `settings.rs`.
+
+Installed layout (`release.ps1`): `%LOCALAPPDATA%\Programs\Saraswati\Saraswati.exe` is the app,
+`bin\saraswati.exe` beneath it is the command-line tool, `web\` is the UI (D-018).
 
 ## A chat turn
 
@@ -63,6 +72,8 @@ before they are compared with the allowed folders. Commands never go through a s
 controls, with literal arguments, and every argument must resolve inside the allowed folders.
 Credentials, elevation, package and service managers, disk, boot and power commands,
 listeners, and Saraswati's own data are refused in code, not by asking the model nicely.
+Starting an application is Ask-tier, remembered per application, and takes at most one web
+address or one document, never free-form arguments.
 MCP and Sauron tools are Ask-tier until one is marked "always allow". The server binds
 127.0.0.1, plus this PC's own local-network address and the Tailscale address only if their
 switches are on (both off by default; never every interface), needs a token
@@ -82,3 +93,5 @@ its native API (pulls, loaded-model state, per-request context). The OpenAI-comp
 adapter covers llama.cpp's `llama-server` and anything else that speaks that API. Saraswati
 starts llama-server on demand with the flags a model was imported with (for example
 `--n-cpu-moe` for a mixture-of-experts model), and keeps one model on the GPU at a time.
+Measured speeds, memory and tool-calling scores for every installed model are in
+`BENCHMARKS.md`.

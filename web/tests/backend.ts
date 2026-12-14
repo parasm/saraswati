@@ -12,8 +12,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(here, '..', '..');
 
 // --- the three things that change when the backend is renamed ------------------------------------
-/** The test copy of the server binary (never target/release: the lead rebuilds that one). */
-const BINARY = path.join(REPO, 'target', 'ui-test', 'v4', 'saraswati.exe');
+/**
+ * The test copy of the server binary. Never target/release itself: Windows locks a running
+ * program, which would block the next build. `scripts/accept.sh` copies the fresh build to
+ * target/ui-test/current and points SARASWATI_UI_BINARY at it.
+ */
+const BINARY = process.env.SARASWATI_UI_BINARY || path.join(REPO, 'target', 'ui-test', 'v4', 'saraswati.exe');
 /** Prefix of the environment variables: <PREFIX>_DATA_DIR, <PREFIX>_PROJECT_DIR, <PREFIX>_WEB_DIR. */
 const ENV_PREFIX = 'SARASWATI';
 /** The line `serve` prints once it is listening. */

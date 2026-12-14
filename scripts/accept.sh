@@ -438,7 +438,15 @@ check_bench() {
 check_ui() {
   local bundle
   [ -f web/package.json ] || { MSG="the web UI does not exist yet"; return 1; }
-  (cd web && npm run test:ui) || { MSG="the headless-browser UI tests failed (see target/accept/ui.log)"; return 1; }
+  # Test the build that check 1 just made, from a copy (a running program is locked on Windows).
+  local copy="$SARASWATI_ROOT/target/ui-test/current" ext=""
+  [ -f "$SARASWATI_ROOT/target/release/saraswati.exe" ] && ext=".exe"
+  mkdir -p "$copy"
+  for tool in saraswati saraswati-sauron-bridge saraswati-mcp-test; do
+    cp -f "$SARASWATI_ROOT/target/release/$tool$ext" "$copy/" || { MSG="could not copy $tool to $copy (is an old test server still running?)"; return 1; }
+  done
+  (cd web && SARASWATI_UI_BINARY="$(winpath "$copy/saraswati$ext")" npm run test:ui) \
+    || { MSG="the headless-browser UI tests failed (see target/accept/ui.log)"; return 1; }
   bundle="$(find app -type f \( -name '*setup*.exe' -o -name '*.msi' -o -name '*.AppImage' -o -name '*.deb' \) -path '*bundle*' 2>/dev/null | head -1)"
   [ -n "$bundle" ] || { MSG="browser UI tests passed, but there is no Tauri shell bundle under app/"; return 1; }
   MSG="headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: $bundle"
@@ -546,8 +554,12 @@ check_apps() {
     || { MSG="an unknown application was not reported as missing"; return 1; }
   # Through the model, with approval withheld so nothing is started on the screen: one prompt
   # must turn into a launch request for each application, with the address on the right one.
+  # The last sentence is there because of the withheld approval: a model that asks for one
+  # thing at a time (Gemma 4 does) sensibly stops after a refusal, and the second request
+  # would never be seen. With approval given it goes on by itself (DECISIONS D-019).
   chat_json "$t/turn.ndjson" --tools apps --approve deny \
-    "Open Firefox at https://example.org/docs and also start Notepad." || { MSG="the turn failed"; return 1; }
+    "Open Firefox at https://example.org/docs and also start Notepad. If one of them is refused, still try the other." \
+    || { MSG="the turn failed"; return 1; }
   calls="$(nd_js "$t/turn.ndjson" 'e.filter(x => x.type === "tool_request" && x.tool === "launch_app").map(x => x.arguments)')"
   echo "requested: $calls"
   [ "$(printf '%s' "$calls" | jq_js 'd.some(a => /firefox/i.test(a.app) && a.url === "https://example.org/docs") && d.some(a => /notepad/i.test(a.app))')" = "true" ] \

@@ -23,6 +23,9 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - User-level tools (node, uv, ollama, llama.cpp, llmfit) are unpacked in `tools/` (git-ignored);
   `scripts/env.sh` puts them on PATH.
 - Sauron (`C:\Users\paras\sauron`, installed copy running) must not be edited or restarted.
+- PowerShell's execution policy is the Windows default (scripts blocked). The owner runs the
+  `.cmd` wrappers in `scripts\` (`release.cmd`, `accept.cmd`, `admin-lan.cmd`), or
+  `powershell -ExecutionPolicy Bypass -File <script>`. Don't change the policy.
 - Never screen-capture the desktop to check UI. Use headless-browser screenshots of Saraswati's own pages.
 - Git identity is repo-local (`docs/DECISIONS.md` D-004).
 

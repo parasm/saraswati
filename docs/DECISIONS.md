@@ -308,3 +308,27 @@ not installed).
 - **Verified:** after the fix the installed `Saraswati.exe` has the shell's hash; started
   once, it showed a window titled "Saraswati", served the UI on 127.0.0.1:7777 only, and
   connected the Sauron bridge.
+
+## D-019: The apps check no longer assumes a model asks for two things at once (2026-12-14)
+
+- **What happened:** check 19 gives one prompt ("open Firefox at an address and also start
+  Notepad") with approval withheld, so nothing appears on the screen, and expects a launch
+  request for each. It passed with Qwen3.5 4B as the default model, which asks for both at
+  once. With Gemma 4 12B as the default it failed: Gemma asks for one thing at a time, and
+  after the first refusal it stopped and said so, which is sensible behaviour.
+- **The check was wrong, not the model:** the refusal is an artifact of the test. In real use
+  the first launch is approved and the model goes on to the second.
+- **Fix:** the test prompt now ends "If one of them is refused, still try the other." The
+  check still requires both requests, with the address on the right application, and still
+  requires that nothing was started. It passes with both models as the default.
+- **Not chosen:** a dry-run switch in `launch_app`, because a test-only bypass in the
+  permission path is worse than a longer prompt.
+
+## D-020: Double-click wrappers for the PowerShell scripts (2026-12-14)
+
+- **What happened:** this PC has the Windows default execution policy, which refuses `.ps1`
+  files typed at a prompt ("running scripts is disabled on this system"). The owner hit it
+  with `admin-lan.ps1`.
+- **Choice:** `scripts\release.cmd`, `accept.cmd` and `admin-lan.cmd` run the matching `.ps1`
+  with `-ExecutionPolicy Bypass`, which applies to that one process. `admin-lan.cmd` also
+  asks Windows for administrator rights itself (one UAC prompt). The policy is not changed.

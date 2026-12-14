@@ -53,7 +53,7 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Machine screen
 - [x] Tools screen
 - [x] Settings screen
-- [ ] Tauri shell (window, tray, launcher entry)
+- [x] Tauri shell (window, tray, launcher entry)
 - [x] Headless-browser tests and screenshots in `docs/screenshots/`
 - [ ] Done when: `scripts/accept.sh v1` exits 0
 
@@ -78,4 +78,7 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Remove every reference to a previous setup that no longer exists
 - [x] `scripts/release.ps1`: build, install, shortcuts, git push
 - [x] Hugging Face integration: search, files, verified download, optional token (DECISIONS D-014)
-- [ ] Hugging Face section in the UI (in progress)
+- [x] Hugging Face section in the UI
+- [x] Web UI reachable from a phone on the same Wi-Fi: switch, QR link, phone layout (DECISIONS D-015)
+- [ ] Phone access checked on a real phone (needs the owner: run `scripts\admin-lan.ps1` elevated)
+- [x] `apps` tool set: list installed applications, start one with at most one address or document (DECISIONS D-016)

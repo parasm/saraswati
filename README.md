@@ -21,7 +21,7 @@ to it.
 ### From your phone (same Wi-Fi)
 
 1. Once, from an elevated PowerShell (right-click, "Run as administrator"):
-   `.\scripts\admin-lan.ps1`. It adds one Windows Firewall rule: port 7777, from your local
+   `scripts\admin-lan.cmd` (double-click it and accept the Windows prompt; or run `.\scripts\admin-lan.ps1` in an administrator PowerShell). It adds one Windows Firewall rule: port 7777, from your local
    network only. `-Remove` takes it out.
 2. Switch on **Local network access** in Settings ("Use from your phone"), or run
    `saraswati config lan on`, then restart Saraswati.
@@ -40,6 +40,7 @@ at `%LOCALAPPDATA%\Programs\Saraswati\bin\saraswati.exe` (the app itself is `Sar
 
 ```powershell
 .\scripts\release.ps1          # build everything, install, refresh shortcuts, git push
+                               # (or double-click scripts\release.cmd)
 .\scripts\release.ps1 -Launch  # ...and start the app
 ```
 
