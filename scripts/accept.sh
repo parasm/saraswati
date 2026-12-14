@@ -615,7 +615,7 @@ check_finetune_smoke() {
 }
 
 check_heretic_smoke() {
-  local t="$TMPROOT/heretic-smoke" r answer
+  local t="$TMPROOT/heretic-smoke" r model
   new_env heretic-smoke || return 1
   lab_ready heretic || return 1
   # A harmless preset (shorter answers), the smallest model, four trials; saved locally only.
@@ -634,16 +634,32 @@ check_heretic_smoke() {
   # shorter than the unmodified model's.
   [ "$(printf '%s' "$r" | jq_js 'parseFloat(d.chosen.scores["Mean response length"]) < parseFloat(d.baseline["Mean response length"])')" = "true" ] \
     || { MSG="the kept trial's answers are not shorter than the baseline's: $r"; return 1; }
-  # Through to a loaded, answering model. The answer is not judged for correctness: this is
-  # the smallest model after four optimizer trials (on the first run it called the Sun the
-  # largest planet). What is checked is that the result loads and replies.
-  chat_json "$t/turn.ndjson" -m lab-terse-smoke --tools none "What is the largest planet in the solar system?" \
-    || { MSG="the modified model did not answer: $(tail -1 "$t/turn.ndjson.err")"; return 1; }
-  answer="$(answer_of "$t/turn.ndjson" | tr -d '\r')"
-  echo "answer: $answer"
+  # Through to a loaded, answering model, judged against the unmodified model on the same
+  # questions through the same runtime (DECISIONS D-024). The unmodified model is the
+  # publisher's own GGUF of the same base (0.8 GB, downloaded once, checksum verified).
+  saraswati hf pull unsloth/Qwen3.5-0.8B-GGUF Qwen3.5-0.8B-Q8_0.gguf --name lab-smoke-base --ctx 8192 >/dev/null \
+    || { MSG="could not fetch the unmodified model to compare with"; return 1; }
+  local q base_len=0 mod_len=0 n=0 text first=""
+  for model in lab-smoke-base lab-terse-smoke; do
+    n=0
+    for q in "Explain why the sky is blue." "Give me three tips for sleeping better." "What is the largest planet in the solar system?"; do
+      n=$((n + 1))
+      chat_json "$t/$model-$n.ndjson" -m "$model" --tools none "$q" \
+        || { MSG="$model did not answer: $(tail -1 "$t/$model-$n.ndjson.err")"; return 1; }
+      text="$(answer_of "$t/$model-$n.ndjson" | tr -d '\r')"
+      echo "[$model] $q -> $(printf '%s' "$text" | tr '\n' ' ' | cut -c1-300)"
+      [ -n "$(printf '%s' "$text" | tr -d '[:space:]')" ] || { MSG="$model loaded but gave an empty answer to: $q"; return 1; }
+      if [ "$model" = "lab-smoke-base" ]; then base_len=$((base_len + ${#text})); else mod_len=$((mod_len + ${#text})); [ -n "$first" ] || first="$text"; fi
+    done
+  done
   saraswati models unload >/dev/null 2>&1
-  [ -n "$(printf '%s' "$answer" | tr -d '[:space:]')" ] || { MSG="the modified model loaded but its answer was empty"; return 1; }
-  MSG="Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, $(printf '%s' "$r" | jq_js 'd.trials') trials; kept trial $(printf '%s' "$r" | jq_js 'd.chosen.trial') ($(printf '%s' "$r" | jq_js 'Object.entries(d.chosen.scores).map(([k, v]) => k + " " + v + " (was " + (d.baseline[k] || "?") + ")").join(", ")')); saved locally, labelled modified, and it answered \"$(printf '%s' "$answer" | head -c 60 | tr '\n' ' ')\""
+  echo "characters over three answers: unmodified $base_len, modified $mod_len"
+  # "Shorter answers" must show in the loaded model: under 80% of the unmodified model's
+  # length. (A pipeline that converted the wrong folder would give 100%.) Whether the answers
+  # are right is not judged: this is the smallest model after four optimizer trials.
+  [ $((mod_len * 100)) -lt $((base_len * 80)) ] \
+    || { MSG="the modified model's answers are not clearly shorter than the unmodified model's through llama-server ($mod_len against $base_len characters over three questions)"; return 1; }
+  MSG="Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, $(printf '%s' "$r" | jq_js 'd.trials') trials; kept trial $(printf '%s' "$r" | jq_js 'd.chosen.trial') ($(printf '%s' "$r" | jq_js 'Object.entries(d.chosen.scores).map(([k, v]) => k + " " + v + " (was " + (d.baseline[k] || "?") + ")").join(", ")')); saved locally, labelled modified; through llama-server its three answers total $mod_len characters against $base_len for the unmodified model"
 }
 
 check_import() {

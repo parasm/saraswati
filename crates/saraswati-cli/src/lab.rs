@@ -208,13 +208,22 @@ fn print_log(id: &str, offset: u64, finished: bool) -> Result<u64> {
         // Structured lines are for the UI; in a terminal they are noise unless they carry text.
         let mut out = std::io::stdout().lock();
         for line in chunk.text.lines() {
-            match line.trim_start().strip_prefix(jobs::EVENT_PREFIX) {
-                Some(event) => {
-                    if let Some(text) = lab::event_as_text(event) {
-                        writeln!(out, "{text}")?;
+            // A progress bar is redrawn with carriage returns; a structured line can be glued
+            // to it. Show each structured line as text and only the bar's last state.
+            let mut last_plain = None;
+            for piece in line.split('\r') {
+                match piece.trim_start().strip_prefix(jobs::EVENT_PREFIX) {
+                    Some(event) => {
+                        if let Some(text) = lab::event_as_text(event) {
+                            writeln!(out, "{text}")?;
+                        }
                     }
+                    None if !piece.trim().is_empty() => last_plain = Some(piece),
+                    None => {}
                 }
-                None => writeln!(out, "{line}")?,
+            }
+            if let Some(piece) = last_plain {
+                writeln!(out, "{piece}")?;
             }
         }
         out.flush()?;

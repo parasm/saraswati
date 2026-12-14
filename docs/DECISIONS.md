@@ -425,3 +425,29 @@ Checked on 2026-12-14; every source is in `docs/research/lab.md` (sections A to 
   spill into shared system memory, which does not fail but makes the whole desktop crawl.
 - **Alternative not taken:** running jobs inside the server process (simpler, but a job dies
   with the app).
+
+## D-024: What check 15 (heretic-smoke) judges, and why it was changed (2026-12-14)
+
+- **History, stated plainly.** My first version of this check asked the modified model "what
+  is the largest planet?" and required "Jupiter". The first real run answered "the Sun"; I then
+  reduced the check to "any non-empty answer" plus Heretic's own numbers. The independent
+  review (`REVIEW_v2.md`, finding 3) called that what it was: a check loosened after failing.
+- **What the brief asks:** "one of the harmless presets on the smallest model with a reduced
+  trial count, through to a loaded, answering model". It does not ask for a good model, and a
+  0.8B model after four optimizer trials is not one: measured through llama-server it calls
+  Mercury the largest planet where the unmodified model says Jupiter. Requiring factual
+  accuracy would test Heretic at a setting chosen to be fast, not the pipeline.
+- **What the check requires now** (stronger than the loosened version, and something a sound
+  pipeline passes): the job succeeds with four trials; Heretic's baseline and the kept trial's
+  scores are recorded; the kept trial's measured response length is below the baseline's; the
+  model is listed as "modified"; nothing in the whole job log mentions an upload; and, through
+  llama-server, the modified GGUF and the publisher's GGUF of the same unmodified base are
+  asked the same three questions, every answer must be non-empty, and the modified model's
+  answers must total under 80% of the unmodified model's length. A pipeline that exported the
+  wrong weights gives 100% and fails.
+- **Measured when writing it:** 180 characters against 3,270 (and on "explain why the sky is
+  blue": "Rayleigh scattering of sunlight." against a 1,353-character essay).
+- **The stray `</think>`** in one earlier answer ("Mercury </think> Mercury") did not recur in
+  eight further answers, and the fine-tuned model, which goes through the same convert,
+  quantize and import steps, has never shown it. I take it as the damaged model's output, not
+  a fault in export; it is listed in the final report as an observation, not asserted on.

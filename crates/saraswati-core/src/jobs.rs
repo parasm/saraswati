@@ -75,6 +75,10 @@ pub enum StepAction {
         model_name: String,
         path: String,
         ctx: u32,
+        /// The thinking setting the model is registered with. A model tuned with thinking off
+        /// must be asked with thinking off, or it writes its whole answer as a "thought".
+        #[serde(default)]
+        think: Option<bool>,
         /// `fine-tuned` or `modified`.
         label: String,
         /// Kept with the model: base model, licence, method. The job's `result.json` is added.
@@ -389,12 +393,40 @@ pub fn read_log(id: &str, offset: u64, max_bytes: u64, finished: bool) -> Result
     Ok(LogChunk { text: String::from_utf8_lossy(&bytes).into_owned(), next_offset: start + end as u64, size })
 }
 
+/// A piece of log split into what a person reads and what the UI draws.
+///
+/// Trainers redraw a progress bar by writing a carriage return and no line break, so a
+/// structured line can arrive glued to the end of a bar. A carriage return therefore counts
+/// as a line break here; of the redraws of one bar only the last state is kept.
+pub fn split_log(text: &str) -> (String, Vec<Value>) {
+    let mut plain = String::new();
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut last_plain: Option<&str> = None;
+        for piece in line.split('\r') {
+            match piece.trim_start().strip_prefix(EVENT_PREFIX) {
+                Some(json) => {
+                    if let Ok(event) = serde_json::from_str(json.trim()) {
+                        found.push(event);
+                    }
+                }
+                None if !piece.trim().is_empty() => last_plain = Some(piece),
+                None => {}
+            }
+        }
+        if let Some(piece) = last_plain {
+            plain.push_str(piece);
+            plain.push('\n');
+        } else if line.trim().is_empty() {
+            plain.push('\n');
+        }
+    }
+    (plain, found)
+}
+
 /// The structured lines in a piece of log (`@@saraswati {"event":"loss","step":3,"loss":1.9}`).
 pub fn events(text: &str) -> Vec<Value> {
-    text.lines()
-        .filter_map(|line| line.trim_start().strip_prefix(EVENT_PREFIX))
-        .filter_map(|json| serde_json::from_str(json.trim()).ok())
-        .collect()
+    split_log(text).1
 }
 
 // --- the supervisor ---------------------------------------------------------------------------
@@ -593,7 +625,7 @@ async fn run_step(
             }
             Ok(None)
         }
-        StepAction::ImportGguf { model_name: name, path, ctx, label, notes } => {
+        StepAction::ImportGguf { model_name: name, path, ctx, think, label, notes } => {
             let registration = GgufRegistration {
                 name: name.clone(),
                 path: PathBuf::from(path),
@@ -615,6 +647,7 @@ async fn run_step(
             }
             all["lab"] = lab;
             saved.notes = Some(all);
+            saved.think = *think;
             app.store.upsert_model(&saved).map_err(|e| e.to_string())?;
             append_log(id, &format!("added to models as `{name}` ({label})"));
             Ok(Some(name.clone()))
@@ -833,6 +866,7 @@ mod tests {
                     model_name: "tuned".into(),
                     path: "m.gguf".into(),
                     ctx: 8192,
+                    think: Some(false),
                     label: "fine-tuned".into(),
                     notes: json!({ "base": "b" }),
                 },
@@ -950,6 +984,23 @@ mod tests {
             assert!(running(&app.store).unwrap().is_some());
             assert!(gpu_job_running(&app.store).unwrap().is_none());
         });
+    }
+
+    #[test]
+    fn events_glued_to_a_redrawn_progress_bar_are_still_found() {
+        let text = format!(
+            "loading\n  1%|          | 1/80\r  2%|          | 2/80\r{EVENT_PREFIX}{{\"event\":\"loss\",\"step\":2,\"loss\":1.5}}\n\
+             \r  3%|          | 3/80{EVENT_PREFIX}oops not json\n{EVENT_PREFIX}{{\"event\":\"stage\",\"name\":\"save\"}}\ndone\n"
+        );
+        let (plain, found) = split_log(&text);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0]["step"], 2);
+        assert_eq!(found[1]["name"], "save");
+        // Of one bar's redraws only the last state is kept, and no structured line is shown.
+        assert_eq!(
+            plain,
+            "loading\n  2%|          | 2/80\n  3%|          | 3/80@@saraswati oops not json\ndone\n"
+        );
     }
 
     #[test]

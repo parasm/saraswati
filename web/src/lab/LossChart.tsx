@@ -32,9 +32,13 @@ function ticks(min: number, max: number, count: number): number[] {
   return out;
 }
 
-function fmt(loss: number): string {
-  return loss >= 10 ? loss.toFixed(1) : loss.toFixed(3);
+/** A loss as text. A real run ends close to zero, so very small values keep a fourth decimal. */
+export function lossText(loss: number): string {
+  if (loss >= 10) return loss.toFixed(1);
+  return loss > 0 && loss < 0.001 ? loss.toFixed(4) : loss.toFixed(3);
 }
+
+const fmt = lossText;
 
 /**
  * Training loss by step: one thin line on a quiet grid, the first and latest values named, and a

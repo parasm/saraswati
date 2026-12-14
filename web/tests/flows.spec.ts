@@ -480,6 +480,8 @@ test.describe('Saraswati everyday flows', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId('nav-settings').click();
     await page.getByTestId('scale-100').click();
+    // The look is saved a moment after it changes: wait for it, so later tests start at 100%.
+    await expect.poll(async () => (await backend.api<{ ui: { scale: number } }>('/settings')).ui.scale).toBe(1);
   });
 
   test('a model label is shown wherever the model appears', async ({ page, backend }) => {

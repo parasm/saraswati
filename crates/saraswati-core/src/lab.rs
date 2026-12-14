@@ -462,6 +462,7 @@ fn export_steps(
     name: &str,
     quant: &str,
     ctx: u32,
+    think: Option<bool>,
     label: &str,
     notes: Value,
 ) -> Result<Vec<Step>, String> {
@@ -533,6 +534,7 @@ fn export_steps(
                 model_name: name.into(),
                 path: text(&finished),
                 ctx,
+                think,
                 label: label.into(),
                 notes,
             },
@@ -792,6 +794,8 @@ pub async fn start_finetune(app: &Saraswati, mut config: FinetuneConfig) -> Resu
             &config.name,
             &config.quant,
             config.ctx,
+            // Tuned with thinking off: registered that way, so chat asks it the way it was trained.
+            (!config.enable_thinking).then_some(false),
             "fine-tuned",
             notes,
         )?);
@@ -980,7 +984,18 @@ pub async fn start_heretic(app: &Saraswati, mut config: HereticConfig) -> Result
             "trials": config.trials,
             "quant": config.quant,
         });
-        plan.extend(export_steps(&python, &lab, job, &saved, &config.name, &config.quant, config.ctx, "modified", notes)?);
+        plan.extend(export_steps(
+            &python,
+            &lab,
+            job,
+            &saved,
+            &config.name,
+            &config.quant,
+            config.ctx,
+            None,
+            "modified",
+            notes,
+        )?);
         Ok(plan)
     })
     .map_err(|e| e.to_string())

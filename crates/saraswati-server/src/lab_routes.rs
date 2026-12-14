@@ -143,14 +143,8 @@ async fn job_log(
     let job = find(&state, &id)?;
     let finished = !matches!(job.status.as_str(), "queued" | "running");
     let chunk = jobs::read_log(&job.id, query.offset, 512 * 1024, finished).map_err(ApiError::internal)?;
-    let events = jobs::events(&chunk.text);
     // The page shows ordinary lines as the log and draws the structured ones.
-    let plain: String = chunk
-        .text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with(jobs::EVENT_PREFIX))
-        .flat_map(|line| [line, "\n"])
-        .collect();
+    let (plain, events) = jobs::split_log(&chunk.text);
     Ok(Json(json!({
         "text": plain,
         "events": events,

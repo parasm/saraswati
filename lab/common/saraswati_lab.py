@@ -30,7 +30,10 @@ def use_utf8_output() -> None:
 
 def emit(event: str, **fields) -> None:
     """One structured line for the UI (loss points, progress, samples)."""
-    print(EVENT_PREFIX + json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
+    # On a line of its own even when a progress bar was just redrawn without a line break
+    # (bars go to stderr, which shares the log file with this stream).
+    sys.stderr.flush()
+    print("\n" + EVENT_PREFIX + json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
 
 
 def say(text: str) -> None:

@@ -232,6 +232,16 @@ function InstalledCard({ model, loaded, bench }: { model: InstalledModel; loaded
           )}
           {model.license && <span>{model.license}</span>}
         </span>
+        {model.lab && (
+          <span className="muted model-card-lab" data-testid="model-lab">
+            {model.lab.kind === 'modified' ? 'Modified' : 'Fine-tuned'} from{' '}
+            <span className="mono">{model.lab.base ?? 'an unknown base'}</span>
+            {model.lab.licence && <> (base licence: {model.lab.licence})</>}
+            {model.lab.method && <>. {model.lab.method}</>}
+            {model.lab.preset && <>: {model.lab.preset.toLowerCase()}</>}.
+            {model.lab.summary.length > 0 && <> {model.lab.summary.join('; ')}.</>}
+          </span>
+        )}
       </div>
 
       {bench && (

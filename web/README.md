@@ -26,6 +26,7 @@ Then, in `web/`:
 | `npm run test:flows` | Builds, then runs the wider checks in `tests/flows.spec.ts` and the phone checks in `tests/phone.spec.ts`. |
 | `npm run test:phone` | Builds, then runs only the phone checks (390x844, touch). |
 | `npm run screenshots` | Builds, then saves one PNG per screen to `docs/screenshots/`, desktop and phone (`phone-*.png`). |
+| `npm run test:lab-real` | Builds, then runs two REAL fine-tuning jobs through the Lab (about 3.5 minutes, GPU to itself). Not part of the other commands. |
 
 ### Development
 
@@ -55,11 +56,27 @@ and a temporary sandbox folder for tool calls, and stop it afterwards. Nothing i
 folder is read or written. They need Ollama running with `qwen3.5:4b-q4_K_M` and
 `qwen3.5:9b-q4_K_M` installed; they never pull or remove a model.
 
-A Lab job needs the GPU for minutes to hours, and the first setup downloads several GB, so no
-test starts one. The readiness panel reads the real `GET /api/lab/status` and the dataset check
-calls the real `POST /api/lab/dataset/check` on files the test writes; jobs, logs and results are
-played from `tests/lab-mocks.ts`, and the guard in `tests/fixtures.ts` stops any start or compare
-request that is not answered there.
+A Lab job needs the GPU for minutes to hours, and the first setup downloads several GB, so the
+ordinary tests start none. The readiness panel reads the real `GET /api/lab/status` and the
+dataset check calls the real `POST /api/lab/dataset/check` on files the test writes; jobs, logs
+and results are played from `tests/lab-mocks.ts`, and the guard in `tests/fixtures.ts` stops any
+start or compare request that is not answered there. The stand-in log is shaped like a real one:
+loss lines glued to the end of a progress bar that redraws itself, and a piece that stops in the
+middle of a line.
+
+`npm run test:lab-real` is the exception, and runs only when asked for (it sets `LAB_REAL=1`,
+which adds the `lab-real` project). It needs fine-tuning set up on this PC, the base model
+`unsloth/Qwen3.5-0.8B` already downloaded, and nothing else on the GPU. In a throwaway data
+folder it starts the built-in example from the Lab and checks the live view against the real
+server (the step counter, loss points and the chart, the log following), that chat is refused
+while the job holds the GPU, the result (the model added with its "fine-tuned" label, the habit
+rates, the before and after answers), "Compare on your own prompt", and "Open in chat" with one
+message. Then it starts a second job, cancels it during training, and deletes it from the
+history. It saves the Lab screenshots that show real numbers (`lab-running`,
+`lab-finetune-result`, `lab-finetune-samples`, `lab-history`, `phone-lab-job`); `npm run
+screenshots` leaves those five alone. The models the jobs make are written to
+`~/.saraswati/models/gguf/lab` as `ui-real-signoff-*.gguf` and `ui-real-cancel-*.gguf`; the test
+deletes exactly those when it ends, and asks the server to unload its models.
 
 Two kinds of tool call would act on the owner's real desktop: `launch_app` (starts a program)
 and the Sauron launcher's actions. No test allows one. The cards for them are checked against
@@ -132,9 +149,11 @@ tests/
                       Hugging Face, permissions, ...)
   lab.spec.ts         the Lab (part of `test:flows`); jobs are played from lab-mocks.ts
   lab-mocks.ts        stand-in Lab jobs, logs and results, in the server's shapes
+  lab-real.spec.ts    two real fine-tuning jobs through the Lab; only with `npm run test:lab-real`
+  run-lab-real.mjs    sets LAB_REAL=1 and runs that project
   phone.spec.ts       the phone layout: tab bar, list panel, options sheet, touch sizes,
                       send and approve by tap, the QR card
-  screenshots.spec.ts the screenshot run (two tests; the second needs no model)
+  screenshots.spec.ts the screenshot run (three tests; only the first needs a model)
   phone-screenshots.spec.ts  the phone-sized screenshots
 ```
 

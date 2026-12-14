@@ -59,6 +59,17 @@ export interface InstalledModel {
   max_context: number | null;
   thinking_optional: boolean | null;
   license: string | null;
+  /** For a model the Lab made: where it came from and the numbers reported for it. */
+  lab?: {
+    kind: 'fine-tuned' | 'modified';
+    base: string | null;
+    licence: string | null;
+    method: string | null;
+    preset: string | null;
+    job: string | null;
+    adapter: string | null;
+    summary: string[];
+  } | null;
   vision: boolean;
   tools: boolean;
   default: boolean;

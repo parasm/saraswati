@@ -109,6 +109,8 @@ test('screenshots of every screen', async ({ page, backend }) => {
   await page.getByTestId('nav-settings').click();
   await page.getByTestId('scale-100').click();
   await expect(page.getByTestId('scale-value')).toHaveText('100%');
+  // Saved a moment later: wait, so the screenshots after this one are taken at 100%.
+  await expect.poll(async () => (await backend.api<{ ui: { scale: number } }>('/settings')).ui.scale).toBe(1);
 
   await page.getByTestId('nav-models').click();
   await expect(page.getByTestId('installed-model').first()).toBeVisible({ timeout: 30_000 });

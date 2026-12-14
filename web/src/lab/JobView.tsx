@@ -8,7 +8,7 @@ import { dateTime, gb, rate } from '../lib/format';
 import { useStore } from '../lib/store';
 import { IconChevronRight, IconRefresh, IconStop, IconTrash } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, ModelLabel, SkeletonRows, toast } from '../ui/primitives';
-import { LossChart, type LossPoint } from './LossChart';
+import { LossChart, lossText, type LossPoint } from './LossChart';
 import {
   KIND_TITLE,
   STATUS_BADGE,
@@ -509,7 +509,7 @@ function FinetuneResult({ job, samples, busy }: { job: LabJob; samples: Finetune
         {details.examples != null && <Fact label="Examples" value={details.examples.toLocaleString('en-US')} />}
         {details.steps != null && <Fact label="Steps" value={String(details.steps)} />}
         {details.first_loss != null && details.final_loss != null && (
-          <Fact label="Loss" value={`${details.first_loss.toFixed(3)} to ${details.final_loss.toFixed(3)}`} />
+          <Fact label="Loss" value={`${lossText(details.first_loss)} to ${lossText(details.final_loss)}`} />
         )}
         {details.train_seconds != null && <Fact label="Training time" value={duration(details.train_seconds * 1000)} />}
         {details.peak_gpu_mib != null && <Fact label="Peak GPU memory" value={gb(mibBytes(details.peak_gpu_mib))} />}
