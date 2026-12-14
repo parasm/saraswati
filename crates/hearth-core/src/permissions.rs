@@ -251,7 +251,7 @@ impl Guard {
             }
         }
         let rest = &words[index.min(words.len())..];
-        let Some(first) = rest.first() else { return None };
+        let first = rest.first()?;
         let name = command_name(first);
         let args = &rest[1..];
         let lower_args: Vec<String> = args.iter().map(|a| a.to_lowercase()).collect();
@@ -687,12 +687,12 @@ pub fn secret_reason(path: &Path) -> Option<String> {
         {
             return Some(format!("`{name}` is a credential file, which tools may never touch"));
         }
-        if let Some((_, extension)) = name.rsplit_once('.') {
-            if SECRET_EXTENSIONS.contains(&extension) {
-                return Some(format!(
-                    "`.{extension}` files are keys or password stores, which tools may never touch"
-                ));
-            }
+        if let Some((_, extension)) = name.rsplit_once('.')
+            && SECRET_EXTENSIONS.contains(&extension)
+        {
+            return Some(format!(
+                "`.{extension}` files are keys or password stores, which tools may never touch"
+            ));
         }
     }
     None
@@ -1090,11 +1090,11 @@ fn looks_like_path(word: &str, shell: Shell) -> bool {
     if drive || w.starts_with(r"\\") || w.starts_with('~') {
         return true;
     }
-    if w.starts_with('/') {
+    if let Some(after_slash) = w.strip_prefix('/') {
         // On Windows `/c` and `/all` are switches; `/tmp/x` is a path.
         return match shell {
             Shell::Posix => true,
-            _ => w[1..].contains('/') || w[1..].contains('\\'),
+            _ => after_slash.contains('/') || after_slash.contains('\\'),
         };
     }
     if w == ".."
@@ -1246,7 +1246,7 @@ pub fn split_segments(command: &str, shell: Shell, depth: usize) -> Result<Vec<S
                     }
                     if shell == Shell::Posix && text.contains('`') {
                         let parts: Vec<&str> = text.split('`').collect();
-                        if parts.len() % 2 == 0 {
+                        if parts.len().is_multiple_of(2) {
                             return Err("unclosed backtick in the command".into());
                         }
                         for (k, part) in parts.iter().enumerate() {

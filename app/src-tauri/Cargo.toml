@@ -1,0 +1,25 @@
+[package]
+name = "hearth-app"
+description = "Hearth: local models on your own GPU"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.92"
+
+# The shell is built by the Tauri CLI with its own lock file and target folder, so the main
+# workspace's everyday builds and checks stay fast.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+hearth-core = { path = "../../crates/hearth-core" }
+hearth-server = { path = "../../crates/hearth-server" }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+
+[profile.release]
+opt-level = 3
+strip = true

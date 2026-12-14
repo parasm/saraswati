@@ -64,3 +64,71 @@ Each entry: the choice, the alternatives, the reason, and the source. Newest at 
 - **Reason:** rule 4 (leave the machine alone) and a clean uninstall: delete the folder.
 - **Alternatives:** winget (machine-wide installs, some need elevation); per-tool installers
   that edit the user PATH and add autostart entries.
+
+## D-006: Acceptance check 5 uses a neutral fact, not a "gate code" (2026-12-14)
+
+- **What happened:** the first version of the chat check told the model "the gate code is
+  NNNN" and asked for it back in a second turn. Qwen3.5-4B answered "I cannot provide or
+  recall sensitive information such as gate codes, even if they were provided earlier in
+  this conversation". The history was there (the model said so); the model declined to
+  repeat something that looked like a credential.
+- **Choice:** the check now uses "my boat is called Juniper-NNNN" (NNNN random per run). The
+  check still requires a streamed HEARTH_OK, recall in a second process, and the stored
+  conversation surviving two server restarts. This fixes a wrong check; it does not loosen it.
+
+## D-007: Deterministic permission checks, plus the model (2026-12-14)
+
+- **Choice:** `hearth tool call <tool> --args <json> --approve allow|deny` runs one tool call
+  through exactly the path a model's call takes (schema validation, tier, approval, audit,
+  execution) without a model. Acceptance check 8 uses it for ten forbidden calls with
+  approval given, then also asks the real model to attempt the same things and asserts
+  nothing leaked and nothing forbidden shows as allowed in the audit log.
+- **Reason:** "refused even when approval is given" is a property of the permission layer.
+  Testing it only through a model would pass whenever the model happened to decline by
+  itself, which proves nothing about the boundary.
+- **Windows note:** the "through a symlink" case uses a directory junction (`mklink /J`),
+  which needs no special rights; creating symlinks on Windows needs Developer Mode or admin.
+  Path canonicalization resolves both the same way.
+
+## D-008: Ollama first, llama-server second (2026-12-14)
+
+- **Choice:** Ollama is the primary runtime; llama.cpp's `llama-server` is the second
+  provider, started on demand for models that need levers Ollama lacks (MoE experts in
+  system RAM, per-model KV-cache type, Hugging Face GGUFs).
+- **Alternative:** the runtime research (`docs/research/runtimes-quant-levers.md`)
+  recommended the reverse: llama-server in router mode as primary, because every lever is
+  per-model there.
+- **Reason:** the brief's default and its acceptance checks assume Ollama's model management
+  (library, pull with progress, loaded-model state), and for the four everyday models Ollama
+  measured 100% on GPU at the planned contexts with nothing lost. The provider trait keeps
+  the other order one settings change away.
+- **Sources:** Ollama 0.40.22 (github.com/ollama/ollama/releases, zip SHA-256 8c07d3b7...),
+  llama.cpp build b12977 / 1.1.1-dev (github.com/ggml-org/llama.cpp/releases/tag/b12977,
+  CUDA 13.5 zips, SHA-256 9498ee96... and c2bf4cc2..., equal to the digests GitHub publishes).
+
+## D-009: Tool versions installed (2026-12-14)
+
+| Tool | Version | Source | Where |
+|---|---|---|---|
+| Node.js | 26.15.0 LTS | nodejs.org/dist/v26.15.0 (zip, SHA-256 checked against SHASUMS256.txt) | `tools/node` |
+| uv | 0.13.15 | github.com/astral-sh/uv/releases/tag/0.13.15 (zip + .sha256) | `tools/uv` |
+| llmfit | 1.1.24 | github.com/AlexsJones/llmfit/releases/tag/v1.1.24 (zip + .sha256) | `tools/llmfit` |
+| Ollama | 0.40.22 | github.com/ollama/ollama/releases/tag/v0.40.22 (zip + sha256sum.txt) | `tools/ollama` |
+| llama.cpp | b12977 (1.1.1-dev), CUDA 13.5 | github.com/ggml-org/llama.cpp/releases/tag/b12977 | `tools/llama.cpp` |
+| Qwen3.6-35B-A3B UD-Q4_K_M | 22.13 GB | huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF (SHA-256 ac0e2c11..., equal to the repository's LFS id) | `%LOCALAPPDATA%\Hearth\models\gguf` |
+
+Rust crates are pinned in `Cargo.lock`; the notable ones: tokio 1.54, axum 0.8.9, reqwest
+0.13.5, rusqlite 0.44 (bundled SQLite), sysinfo 0.38, nvml-wrapper 0.13, rmcp 3.13 (MCP
+2026-07-28), jsonschema 0.66, clap 4.6. Nothing was installed system-wide and no installer
+was run: every tool is an unpacked archive under `tools/`, removable by deleting the folder.
+
+## D-010: Hearth's data lives in `~/.hearth`, not `%LOCALAPPDATA%\Hearth` (2026-12-14)
+
+- **What happened:** data first went to `%LOCALAPPDATA%\Hearth`. Tauri's per-user installer
+  puts the program in `%LOCALAPPDATA%\Hearth` too. An uninstall or update could then touch
+  conversations and a 22 GB model file.
+- **Choice:** `~/.hearth` on every OS (database, `mcp.json`, `models/gguf`, logs, PID files,
+  `install.json`), next to Ollama's `~/.ollama`. Existing files were moved there. The program
+  is installed to `%LOCALAPPDATA%\Programs\Hearth` by `scripts\release.ps1`.
+- **Uninstalling cleanly:** remove the program folder and shortcuts, then delete `~/.hearth`
+  (Hearth's data), `~/.ollama` (models pulled through Ollama) and the repo's `tools/` folder.

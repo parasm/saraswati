@@ -123,7 +123,7 @@ pub fn router(state: AppState) -> Router {
 async fn guard_host(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let host =
         request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default().to_lowercase();
-    if !state.allowed_hosts.iter().any(|allowed| *allowed == host) {
+    if !state.allowed_hosts.contains(&host) {
         return (StatusCode::FORBIDDEN, Json(json!({ "error": "this address is not served" })))
             .into_response();
     }
@@ -187,20 +187,20 @@ async fn loaded_models(app: &Hearth) -> Vec<Value> {
         }
     }
     // A llama-server model: the server only reports its name, so sizes come from Hearth's own record.
-    if hearth_core::runtime::managed_pid("llamacpp", "llama-server").is_some() {
-        if let Ok(provider) = app.provider("llamacpp") {
-            for model in provider.list_models().await.unwrap_or_default() {
-                let saved = app.store.get_model(&model.name).ok().flatten();
-                let size = saved
-                    .as_ref()
-                    .and_then(|s| s.notes.as_ref())
-                    .and_then(|n| n["size_bytes"].as_u64())
-                    .unwrap_or(0);
-                all.push(json!({
+    if hearth_core::runtime::managed_pid("llamacpp", "llama-server").is_some()
+        && let Ok(provider) = app.provider("llamacpp")
+    {
+        for model in provider.list_models().await.unwrap_or_default() {
+            let saved = app.store.get_model(&model.name).ok().flatten();
+            let size = saved
+                .as_ref()
+                .and_then(|s| s.notes.as_ref())
+                .and_then(|n| n["size_bytes"].as_u64())
+                .unwrap_or(0);
+            all.push(json!({
                     "name": model.name, "provider": "llamacpp", "size_bytes": size, "size_vram_bytes": null,
                     "context_length": saved.as_ref().and_then(|s| s.num_ctx), "expires_at": null, "gpu_percent": null,
                 }));
-            }
         }
     }
     all
@@ -1167,10 +1167,10 @@ async fn set_settings(
         }
     }
     if let Some(ollama) = body.ollama {
-        if let Some(kind) = &ollama.kv_cache_type {
-            if !["f16", "q8_0", "q4_0"].contains(&kind.as_str()) {
-                return Err(ApiError::bad("KV cache type must be f16, q8_0 or q4_0"));
-            }
+        if let Some(kind) = &ollama.kv_cache_type
+            && !["f16", "q8_0", "q4_0"].contains(&kind.as_str())
+        {
+            return Err(ApiError::bad("KV cache type must be f16, q8_0 or q4_0"));
         }
         if ollama != OllamaRuntime::load(&app.store) {
             ollama.save(&app.store)?;

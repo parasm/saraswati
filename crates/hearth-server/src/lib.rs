@@ -49,10 +49,10 @@ pub fn find_web_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("HEARTH_WEB_DIR").filter(|d| !d.is_empty()) {
         candidates.push(dir.into());
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("web"));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("web"));
     }
     if let Some(project) = hearth_core::settings::project_dir() {
         candidates.push(project.join("web").join("dist"));
@@ -63,7 +63,7 @@ pub fn find_web_dir() -> Option<PathBuf> {
 /// The first address on this machine in 100.64.0.0/10, which is where Tailscale puts its interface.
 pub fn tailscale_address() -> Option<Ipv4Addr> {
     let networks = sysinfo::Networks::new_with_refreshed_list();
-    for (_, data) in networks.iter() {
+    for data in networks.values() {
         for network in data.ip_networks() {
             if let IpAddr::V4(v4) = network.addr {
                 let octets = v4.octets();

@@ -125,10 +125,10 @@ impl ToolCallAssembler {
         for entry in list {
             let index = entry.get("index").and_then(Value::as_u64).unwrap_or(self.partial.len() as u64);
             let slot = self.partial.entry(index).or_default();
-            if let Some(id) = entry.get("id").and_then(Value::as_str) {
-                if !id.is_empty() {
-                    slot.0 = id.to_string();
-                }
+            if let Some(id) = entry.get("id").and_then(Value::as_str)
+                && !id.is_empty()
+            {
+                slot.0 = id.to_string();
             }
             if let Some(function) = entry.get("function") {
                 if let Some(name) = function.get("name").and_then(Value::as_str) {

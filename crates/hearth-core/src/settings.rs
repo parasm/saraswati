@@ -185,9 +185,12 @@ pub fn project_dir() -> Option<std::path::PathBuf> {
         if dir.join("BRIEF.md").is_file() && dir.join("Cargo.toml").is_file() {
             return Some(dir.to_path_buf());
         }
-        dir = dir.parent()?;
+        match dir.parent() {
+            Some(parent) => dir = parent,
+            None => break,
+        }
     }
-    None
+    crate::paths::installed_path("project_dir")
 }
 
 fn new_token() -> String {

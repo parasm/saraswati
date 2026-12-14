@@ -107,14 +107,16 @@ pub fn tools_dir() -> PathBuf {
             return tools;
         }
     }
+    if let Some(tools) = crate::paths::installed_path("tools_dir") {
+        return tools;
+    }
     stable_dir().join("tools")
 }
 
 /// Runtime state (PID files, logs) lives in the real data folder even when `HEARTH_DATA_DIR`
 /// points a test at a throwaway one, so a test never loses track of a shared runtime.
 fn stable_dir() -> PathBuf {
-    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join(if cfg!(windows) { "Hearth" } else { "hearth" })
+    crate::paths::stable_dir()
 }
 
 fn exe(name: &str) -> String {
@@ -208,10 +210,10 @@ async fn wait_ready(name: &str, url: &str, seconds: u64) -> Result<()> {
     let client = crate::providers::http_client();
     let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
     while std::time::Instant::now() < deadline {
-        if let Ok(response) = client.get(url).timeout(Duration::from_secs(2)).send().await {
-            if response.status().is_success() {
-                return Ok(());
-            }
+        if let Ok(response) = client.get(url).timeout(Duration::from_secs(2)).send().await
+            && response.status().is_success()
+        {
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }

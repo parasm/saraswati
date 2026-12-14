@@ -68,6 +68,11 @@ enum Command {
     Bench(ops::BenchArgs),
     /// Run the local server: the API and the web UI on 127.0.0.1.
     Serve(ops::ServeArgs),
+    /// List tools, or run one tool call through the permission layer without a model.
+    Tool {
+        #[command(subcommand)]
+        command: ops::ToolCommand,
+    },
     /// MCP servers whose tools Hearth can use.
     Mcp {
         #[command(subcommand)]
@@ -120,6 +125,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Bench(args) => ops::bench(Arc::new(Hearth::open()?), args).await,
         Command::Serve(args) => ops::serve(Arc::new(Hearth::open()?), args).await,
         Command::Mcp { command } => ops::mcp_command(Arc::new(Hearth::open()?), command).await,
+        Command::Tool { command } => ops::tool_command(Arc::new(Hearth::open()?), command).await,
     }
 }
 

@@ -109,14 +109,14 @@ pub fn sauron_bridge_binary() -> Option<PathBuf> {
 pub fn effective_config(path: &Path) -> Result<(McpConfig, Vec<String>), String> {
     let mut config = McpConfig::load(path)?;
     let mut builtin = Vec::new();
-    if !config.servers.contains_key("sauron") {
-        if let Some(bridge) = sauron_bridge_binary() {
-            config.servers.insert(
-                "sauron".into(),
-                McpServerConfig { command: Some(bridge.display().to_string()), ..Default::default() },
-            );
-            builtin.push("sauron".to_string());
-        }
+    if !config.servers.contains_key("sauron")
+        && let Some(bridge) = sauron_bridge_binary()
+    {
+        config.servers.insert(
+            "sauron".into(),
+            McpServerConfig { command: Some(bridge.display().to_string()), ..Default::default() },
+        );
+        builtin.push("sauron".to_string());
     }
     Ok((config, builtin))
 }
@@ -336,10 +336,10 @@ impl Tool for McpTool {
                 None => parts.push("[non-text content omitted]".into()),
             }
         }
-        if parts.is_empty() {
-            if let Some(structured) = &result.structured_content {
-                parts.push(structured.to_string());
-            }
+        if parts.is_empty()
+            && let Some(structured) = &result.structured_content
+        {
+            parts.push(structured.to_string());
         }
         let content = parts.join("\n");
         let is_error = result.is_error.unwrap_or(false);

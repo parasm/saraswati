@@ -102,6 +102,9 @@ pub struct BenchArgs {
     /// Print the stored results as Markdown tables and exit.
     #[arg(long)]
     pub report: bool,
+    /// Print the stored result rows as JSON and exit.
+    #[arg(long)]
+    pub rows: bool,
     #[arg(long)]
     pub json: bool,
 }
@@ -491,6 +494,10 @@ pub async fn model_ops(app: Arc<Hearth>, command: ModelOps) -> Result<i32> {
 }
 
 pub async fn bench(app: Arc<Hearth>, args: BenchArgs) -> Result<i32> {
+    if args.rows {
+        println!("{}", serde_json::to_string_pretty(&app.store.list_benchmarks(None)?)?);
+        return Ok(0);
+    }
     if args.report {
         print!("{}", hearth_core::bench::render_markdown(&app.store.list_benchmarks(None)?));
         return Ok(0);
@@ -708,6 +715,101 @@ pub async fn mcp_command(app: Arc<Hearth>, command: McpCommand) -> Result<i32> {
             config.save(&path).map_err(anyhow::Error::msg)?;
             println!("removed {name}");
             Ok(0)
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum ToolCommand {
+    /// Tools available, with their sets.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run one tool call through the permission layer, without a model.
+    Call {
+        /// Tool name, for example read_file or test__echo.
+        name: String,
+        /// Arguments as a JSON object.
+        #[arg(long, default_value = "{}")]
+        args: String,
+        /// How to decide if the call needs approval.
+        #[arg(long, value_enum, default_value = "deny")]
+        approve: crate::chat::Approve,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+pub async fn tool_command(app: Arc<Hearth>, command: ToolCommand) -> Result<i32> {
+    use hearth_core::agent::{AgentEvent, ApprovalMode, run_single_call};
+    match command {
+        ToolCommand::List { json } => {
+            let _ = app.connect_mcp().await;
+            let registry = app.tools();
+            let rows: Vec<serde_json::Value> = registry
+                .all()
+                .iter()
+                .map(|t| {
+                    let spec = t.spec();
+                    json!({ "name": spec.name, "set": t.set(), "description": spec.description, "parameters": spec.parameters })
+                })
+                .collect();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else {
+                for row in &rows {
+                    println!(
+                        "{:<28} {:<12} {}",
+                        row["name"].as_str().unwrap_or_default(),
+                        row["set"].as_str().unwrap_or_default(),
+                        row["description"].as_str().unwrap_or_default()
+                    );
+                }
+            }
+            app.mcp.disconnect_all().await;
+            Ok(0)
+        }
+        ToolCommand::Call { name, args, approve, json } => {
+            let arguments: serde_json::Value =
+                serde_json::from_str(&args).context("--args is not valid JSON")?;
+            if name.contains("__") {
+                let _ = app.connect_mcp().await;
+            }
+            let mode = match approve {
+                crate::chat::Approve::Allow => ApprovalMode::AllowAll,
+                // There is no card to answer here, so "ask" would only time out.
+                crate::chat::Approve::Deny | crate::chat::Approve::Ask => ApprovalMode::DenyAll,
+            };
+            let (text, events) = run_single_call(&app, &name, arguments, mode, None).await?;
+            app.mcp.disconnect_all().await;
+            let ran = events.iter().any(|e| matches!(e, AgentEvent::ToolResult { .. }));
+            let ok = events.iter().any(|e| matches!(e, AgentEvent::ToolResult { ok: true, .. }));
+            let decision = events
+                .iter()
+                .find_map(|e| match e {
+                    AgentEvent::ToolDenied { decision, .. } => Some(decision.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| if ran { "allowed".into() } else { "unknown".into() });
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &json!({ "decision": decision, "ran": ran, "ok": ok, "result": text, "events": events })
+                    )?
+                );
+            } else {
+                println!("decision: {decision}\n{text}");
+            }
+            // Exit status: 0 ran and succeeded, 3 refused or denied, 1 ran and failed.
+            Ok(if ok {
+                0
+            } else if ran {
+                1
+            } else {
+                3
+            })
         }
     }
 }

@@ -25,3 +25,24 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
 - Sauron (`C:\Users\paras\sauron`, installed copy running) must not be edited or restarted.
 - Never screen-capture the desktop to check UI. Use headless-browser screenshots of Hearth's own pages.
 - Git identity is repo-local (`docs/DECISIONS.md` D-004).
+
+## More commands
+
+- Release to prod (build everything, install to `%LOCALAPPDATA%\Programs\Hearth`, refresh the
+  Desktop and Start-menu shortcuts, `git push` if a remote exists): `.\scripts\release.ps1`
+  (`-Launch`, `-NoBuild`, `-NoPush`). Finish any prod build with it.
+- Server and UI: `hearth serve` prints `http://127.0.0.1:7777/#token=...`. Web UI: `web/`
+  (`npm run build`, `npm run test:ui`). Shell: `app/` (`npm run build`), a separate Cargo
+  workspace with its own target folder.
+- One tool call through the permission layer, no model: `hearth tool call <name> --args '<json>' --approve allow`.
+
+## More gotchas
+
+- Hearth's data is `~/.hearth` (database, mcp.json, models/gguf, logs, PID files). Tests and
+  `accept.sh` use `HEARTH_DATA_DIR` pointing at throwaway folders under `target/accept/tmp`.
+- A running `hearth.exe` locks `target\release\hearth.exe` on Windows: stop `hearth serve`
+  before rebuilding, or run a copy.
+- Runtimes are unpacked archives in `tools/` started by `hearth runtime start`; Hearth only
+  stops processes it started (PID files in `~/.hearth/run`).
+- One model at a time: using a llama.cpp model unloads Ollama's, and the other way round.
+- Every `sauron.exe --deeplink` call truncates Sauron's own log (see `docs/SAURON.md`).

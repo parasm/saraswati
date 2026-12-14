@@ -379,10 +379,10 @@ fn search(root: &Path, name: Option<&str>, text: Option<&str>, guard: &Guard) ->
             if scanned > MAX_FILES || matches.len() >= MAX_MATCHES {
                 return (matches, scanned, true);
             }
-            if let Some(name) = name {
-                if !file_name.to_lowercase().contains(name) {
-                    continue;
-                }
+            if let Some(name) = name
+                && !file_name.to_lowercase().contains(name)
+            {
+                continue;
             }
             match text {
                 None => matches.push(path.display().to_string()),
@@ -904,10 +904,10 @@ impl Tool for WebFetch {
         {
             return Verdict::never("local addresses cannot be fetched");
         }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            if !ip_is_public(ip) {
-                return Verdict::never("local and private network addresses cannot be fetched");
-            }
+        if let Ok(ip) = host.parse::<IpAddr>()
+            && !ip_is_public(ip)
+        {
+            return Verdict::never("local and private network addresses cannot be fetched");
         }
         Verdict::ask("fetches a web page from the internet")
     }

@@ -134,6 +134,7 @@ pub fn fit_unknown(size_bytes: u64, ctx: u32, vram_budget_gb: f64, ram_available
     fit(size_bytes as f64 / 1e9, 1.2, ctx, false, vram_budget_gb, ram_available_gb)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn entry(
     name: &str,
     title: &str,

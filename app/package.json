@@ -1,0 +1,14 @@
+{
+  "name": "hearth-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tauri 2 shell for Hearth: a native window and tray around the same web UI",
+  "scripts": {
+    "icon": "node make-icon.mjs app-icon.png && tauri icon app-icon.png",
+    "tauri": "tauri",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

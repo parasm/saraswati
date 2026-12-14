@@ -10,3 +10,10 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+rmcp = { version = "3.13.0", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1"
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.2", features = ["macros", "rt", "io-std"] }
+
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }

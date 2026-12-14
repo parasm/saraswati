@@ -362,14 +362,15 @@ pub async fn run_turn(
         conversation.tool_set = options.tool_sets.clone();
         changed = true;
     }
-    if let Some(input) = &input {
-        if app.store.list_messages(&conversation.id)?.is_empty() && conversation.title == "New chat" {
-            let title: String =
-                input.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-            if !title.is_empty() {
-                conversation.title = title;
-                changed = true;
-            }
+    if let Some(input) = &input
+        && app.store.list_messages(&conversation.id)?.is_empty()
+        && conversation.title == "New chat"
+    {
+        let title: String =
+            input.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+        if !title.is_empty() {
+            conversation.title = title;
+            changed = true;
         }
     }
     if changed {
@@ -1189,8 +1190,8 @@ mod tests {
         let (summary, events) = run_scripted(&rig, script.clone(), "read it", ApprovalMode::DenyAll).await;
         assert_eq!(decisions(&events), ["invalid", "ran"]);
         assert_eq!(summary.answer, "heron");
-        let repair_prompt = &script.seen.lock().unwrap()[1];
-        assert!(repair_prompt.messages.last().unwrap().content.contains("invalid arguments"));
+        let repair_text = script.seen.lock().unwrap()[1].messages.last().unwrap().content.clone();
+        assert!(repair_text.contains("invalid arguments"));
 
         // Wrong twice: the failure is surfaced and the turn ends.
         let rig = rig_again();
@@ -1264,4 +1265,56 @@ thread_local! {
     /// Lets tests supply a provider without a network (see `Hearth::provider`).
     pub(crate) static TEST_PROVIDER: std::cell::RefCell<Option<Arc<dyn crate::providers::Provider>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+/// Runs one tool call through exactly the path a model's call takes (schema check, permission
+/// tier, approval, audit, execution), without a model. Used by `hearth tool call` and by the
+/// acceptance checks, so the permission layer can be tested on its own.
+pub async fn run_single_call(
+    app: &Hearth,
+    tool: &str,
+    arguments: Value,
+    approval: ApprovalMode,
+    conversation_id: Option<&str>,
+) -> Result<(String, Vec<AgentEvent>)> {
+    let (tx, mut rx) = mpsc::channel(64);
+    let emit = Emitter { events: tx };
+    let guard = app.guard()?;
+    let policy = app.settings.policy()?;
+    let registry = app.tools();
+    let active: Vec<Arc<dyn Tool>> = registry.all().to_vec();
+    let cancel = CancellationToken::new();
+    let context =
+        ToolContext { guard, cancel: cancel.clone(), providers: app.providers().unwrap_or_default() };
+    let call = ToolCall {
+        id: format!("manual-{}", uuid::Uuid::new_v4().simple()),
+        name: tool.to_string(),
+        arguments,
+    };
+    let mut seen = HashMap::new();
+    let mut repairs = HashMap::new();
+    let outcome = handle_call(
+        app,
+        &emit,
+        conversation_id.unwrap_or("manual"),
+        &call,
+        &active,
+        &registry,
+        &context,
+        &policy,
+        approval,
+        &mut seen,
+        &mut repairs,
+        &cancel,
+    )
+    .await?;
+    drop(emit);
+    let mut events = Vec::new();
+    while let Some(event) = rx.recv().await {
+        events.push(event);
+    }
+    let text = match outcome {
+        CallOutcome::Continue(text) | CallOutcome::Stop(text, _) => text,
+    };
+    Ok((text, events))
 }

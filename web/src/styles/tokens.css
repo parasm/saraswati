@@ -1,0 +1,174 @@
+/* Fonts are bundled from npm packages (latin and latin-ext subsets only). Nothing is fetched
+   from another host. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../../node_modules/@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../../node_modules/@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next Variable';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../../node_modules/@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-italic.woff2')
+    format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Fraunces Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-soft-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --font-ui: 'Atkinson Hyperlegible Next Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace;
+
+  /* Type scale, in rem so the UI-scale setting moves everything together. */
+  --t-micro: 0.6875rem;
+  --t-small: 0.78125rem;
+  --t-ui: 0.875rem;
+  --t-body: 1rem;
+  --t-lead: 1.125rem;
+  --t-title: 1.5rem;
+  --t-display: 2rem;
+
+  --r-1: 0.25rem;
+  --r-2: 0.4375rem;
+  --r-3: 0.625rem;
+  --r-4: 0.875rem;
+
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+
+  --nav-w: 12.5rem;
+  --list-w: 17rem;
+  --prose-w: 46rem;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 120ms;
+  --slow: 240ms;
+}
+
+/* Dark: soot and charcoal, warm off-white text, one ember accent. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --soot: #100e0c;
+  --bg: #171412;
+  --surface: #1e1a17;
+  --surface-2: #26211d;
+  --surface-3: #312b25;
+  --line: #322c26;
+  --line-strong: #4a4239;
+  --text: #ece5d9;
+  --text-2: #bdb3a4;
+  --text-3: #8f867a;
+  --ember: #ee7f3b;
+  --ember-hi: #f89d62;
+  --ember-ink: #1c0f07;
+  --ember-wash: rgba(238, 127, 59, 0.11);
+  --ember-line: rgba(238, 127, 59, 0.42);
+  --ok: #9dbf80;
+  --ok-wash: rgba(157, 191, 128, 0.12);
+  --ok-line: rgba(157, 191, 128, 0.34);
+  --warn: #e3b75f;
+  --warn-wash: rgba(227, 183, 95, 0.12);
+  --warn-line: rgba(227, 183, 95, 0.36);
+  --bad: #ea7a66;
+  --bad-wash: rgba(234, 122, 102, 0.12);
+  --bad-line: rgba(234, 122, 102, 0.38);
+  --info: #8fb1cf;
+  --info-wash: rgba(143, 177, 207, 0.12);
+  --shadow: 0 0.75rem 2.5rem rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.3);
+  --scrim: rgba(8, 6, 5, 0.66);
+  --glow: radial-gradient(60rem 26rem at 50% 118%, rgba(238, 127, 59, 0.075), transparent 70%);
+
+  --code-bg: #131110;
+  --hl-comment: #857b6e;
+  --hl-keyword: #f0935a;
+  --hl-string: #a9c78d;
+  --hl-number: #e3b75f;
+  --hl-title: #8fb1cf;
+  --hl-type: #d3a8c6;
+  --hl-attr: #d9c79a;
+}
+
+/* Light: warm paper. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --soot: #e9e1d4;
+  --bg: #f3eee5;
+  --surface: #faf7f1;
+  --surface-2: #ffffff;
+  --surface-3: #ede5d8;
+  --line: #ddd3c3;
+  --line-strong: #c0b3a0;
+  --text: #2a241f;
+  --text-2: #554b40;
+  --text-3: #74695b;
+  --ember: #bd4f17;
+  --ember-hi: #a04010;
+  --ember-ink: #fff8f1;
+  --ember-wash: rgba(189, 79, 23, 0.09);
+  --ember-line: rgba(189, 79, 23, 0.4);
+  --ok: #456f2a;
+  --ok-wash: rgba(69, 111, 42, 0.1);
+  --ok-line: rgba(69, 111, 42, 0.35);
+  --warn: #8a5a00;
+  --warn-wash: rgba(138, 90, 0, 0.1);
+  --warn-line: rgba(138, 90, 0, 0.35);
+  --bad: #b0351f;
+  --bad-wash: rgba(176, 53, 31, 0.09);
+  --bad-line: rgba(176, 53, 31, 0.35);
+  --info: #2c628c;
+  --info-wash: rgba(44, 98, 140, 0.1);
+  --shadow: 0 0.75rem 2.5rem rgba(60, 40, 20, 0.18), 0 0 0 1px rgba(60, 40, 20, 0.08);
+  --scrim: rgba(60, 48, 36, 0.4);
+  --glow: radial-gradient(60rem 26rem at 50% 118%, rgba(189, 79, 23, 0.07), transparent 70%);
+
+  --code-bg: #f1ebe0;
+  --hl-comment: #81766a;
+  --hl-keyword: #b0440f;
+  --hl-string: #3f6b24;
+  --hl-number: #8a5a00;
+  --hl-title: #2c628c;
+  --hl-type: #8a3f76;
+  --hl-attr: #6d5a1c;
+}

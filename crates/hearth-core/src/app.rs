@@ -141,10 +141,10 @@ impl Hearth {
 
     pub fn provider(&self, name: &str) -> Result<Arc<dyn Provider>> {
         #[cfg(test)]
-        if let Some(provider) = crate::agent::TEST_PROVIDER.with(|slot| slot.borrow().clone()) {
-            if provider.name() == name {
-                return Ok(provider);
-            }
+        if let Some(provider) = crate::agent::TEST_PROVIDER.with(|slot| slot.borrow().clone())
+            && provider.name() == name
+        {
+            return Ok(provider);
         }
         self.settings
             .providers()?
@@ -338,11 +338,11 @@ impl Hearth {
                 }
                 // Free the GPU: unload whatever Ollama holds.
                 for other in self.providers()? {
-                    if other.kind() == "ollama" {
-                        if let Ok(models) = other.loaded().await {
-                            for model in models {
-                                let _ = other.unload(&model.name).await;
-                            }
+                    if other.kind() == "ollama"
+                        && let Ok(models) = other.loaded().await
+                    {
+                        for model in models {
+                            let _ = other.unload(&model.name).await;
                         }
                     }
                 }

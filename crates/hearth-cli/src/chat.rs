@@ -272,24 +272,25 @@ async fn one_turn(
                 }
             }
             // Interactive approval: ask on the terminal and answer through the broker.
-            if let AgentEvent::ToolRequest { call_id, tool, needs_approval: true, .. } = &event {
-                if interactive_approval && !json {
-                    let call_id = call_id.clone();
-                    let tool = tool.clone();
-                    let app = printer_app.clone();
-                    tokio::task::spawn_blocking(move || {
-                        eprint!("Allow {tool}? [y]es / [n]o / [a]lways: ");
-                        let _ = std::io::stderr().flush();
-                        let mut answer = String::new();
-                        let _ = std::io::stdin().read_line(&mut answer);
-                        let answer = answer.trim().to_lowercase();
-                        let decision = ApprovalDecision {
-                            allow: answer == "y" || answer == "yes" || answer == "a" || answer == "always",
-                            always: answer == "a" || answer == "always",
-                        };
-                        app.approvals.resolve(&call_id, decision);
-                    });
-                }
+            if let AgentEvent::ToolRequest { call_id, tool, needs_approval: true, .. } = &event
+                && interactive_approval
+                && !json
+            {
+                let call_id = call_id.clone();
+                let tool = tool.clone();
+                let app = printer_app.clone();
+                tokio::task::spawn_blocking(move || {
+                    eprint!("Allow {tool}? [y]es / [n]o / [a]lways: ");
+                    let _ = std::io::stderr().flush();
+                    let mut answer = String::new();
+                    let _ = std::io::stdin().read_line(&mut answer);
+                    let answer = answer.trim().to_lowercase();
+                    let decision = ApprovalDecision {
+                        allow: answer == "y" || answer == "yes" || answer == "a" || answer == "always",
+                        always: answer == "a" || answer == "always",
+                    };
+                    app.approvals.resolve(&call_id, decision);
+                });
             }
         }
     });

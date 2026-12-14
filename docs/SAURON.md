@@ -111,3 +111,27 @@ marked "always allow".
   not report whether the action itself worked.
 - If Sauron is not running, `--deeplink` would start a new visible instance. The bridge
   checks for the running process first and refuses instead of starting one.
+
+## As built (2026-12-14)
+
+- `bridges/sauron` builds `hearth-sauron-bridge` (four source files, 25 unit tests). Hearth
+  finds it next to its own executable and registers it as the built-in MCP server `sauron`,
+  so its tools appear as `sauron__status`, `sauron__list_actions`, `sauron__run_action`,
+  `sauron__search` and `sauron__open`, all in the Ask tier.
+- `list_actions` returns 73 runnable ids. The 30 `wm:` layout ids were read from Sauron's
+  source (read only). Each line is `id | kind | what it does`; the kinds are harmless,
+  shows-ui, changes-setting, changes-display, moves-window, changes-desktop and locks-pc.
+- Checked for real, once per run of acceptance check 11: `sauron:reload` was accepted by the
+  running Sauron (the hand-off file was consumed, `sauron.log` gained `deeplink received`,
+  and the process id did not change, so Sauron was not restarted).
+- The bridge refuses blocked and unknown ids before it starts any process. If Sauron is not
+  running it refuses instead of starting one.
+
+### One side effect to know about (a Sauron behaviour, not changed here)
+
+Every `sauron.exe --deeplink ...` start **re-creates `%APPDATA%\Sauron\sauron.log`**: the
+short-lived second process opens the log for writing before it hands the link over, which
+truncates the file the running instance is logging to. So each bridge call (and each
+`sauron://` link clicked anywhere else) wipes Sauron's earlier log lines. Nothing else is
+affected. The fix belongs in Sauron (hand the link over before logging starts, or open the
+log in append mode); it is on the needs-me list because Sauron's code is not Hearth's to edit.
