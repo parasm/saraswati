@@ -277,3 +277,19 @@ not installed).
   shells and script hosts can be started but never handed anything; the tool does not close
   applications, type into them or move windows (Sauron's window actions and Windows-MCP cover
   those).
+
+## D-017: One `unsafe` call, to keep background runtimes from holding our output open (2026-12-14)
+
+- **What happened:** on Windows a new process inherits every inheritable handle of its parent.
+  When the CLI started llama-server (or Ollama) in the background, the runtime inherited the
+  CLI's standard output, so `saraswati chat ... | anything`, or any script capturing the
+  CLI's output, waited until the runtime itself exited. It stalled a benchmark script for
+  ten minutes before the cause was found.
+- **Choice:** before starting a background runtime, clear the inherit flag on this process's
+  own three standard handles (`runtime::keep_std_handles_private`, one call to
+  `SetHandleInformation` through `windows-sys`). Children that should receive output are
+  given their handles explicitly, so nothing else changes. Verified: a piped chat returns in
+  5 seconds with llama-server left running.
+- **Cost:** the workspace forbids `unsafe`; this function is the single, commented exception.
+- **Alternative:** starting runtimes through an intermediate shell or `Start-Process`, which
+  avoids `unsafe` but loses the direct process id that the stop logic relies on.
