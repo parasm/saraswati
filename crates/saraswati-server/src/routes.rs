@@ -1295,7 +1295,8 @@ async fn remote_link(State(state): State<AppState>) -> ApiResult<Json<Value>> {
         "lan_enabled": server.lan_access,
         "lan_listening": state.lan_url.is_some(),
         "lan_address": crate::lan_address().map(|a| a.to_string()),
-        "port": server.port,
+        // The port this server is really listening on (it can differ from the saved one: `serve --port`).
+        "port": state.local_url.split(':').nth(2).and_then(|rest| rest.split('/').next()).and_then(|p| p.parse::<u16>().ok()).unwrap_or(server.port),
     })))
 }
 

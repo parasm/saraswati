@@ -25,7 +25,7 @@ pub enum HfError {
     #[error("{0} was not found on Hugging Face")]
     NotFound(String),
     #[error(
-        "{0} is a gated or private repository. Accept its terms on huggingface.co, then add a read token (Settings, or `saraswati hf token set`)"
+        "{0} is gated or private, or does not exist (Hugging Face gives the same answer for all three). If the name is right, accept its terms on huggingface.co, then add a read token (Settings, or `saraswati hf token set`)"
     )]
     NeedsToken(String),
     #[error("Hugging Face answered with an error: {0}")]

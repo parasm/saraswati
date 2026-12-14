@@ -36,6 +36,9 @@ function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 
 function Invoke-Checked {
     param([string]$What, [scriptblock]$Command)
+    # cargo and npm write progress to stderr. When this script's output is redirected, Windows
+    # PowerShell turns those lines into errors, so success is judged by the exit code alone.
+    $ErrorActionPreference = 'Continue'
     & $Command
     if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
