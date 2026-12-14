@@ -126,6 +126,7 @@ pub fn router(state: AppState) -> Router {
         .route("/hf/token", get(hf_token_status).put(hf_token_set).delete(hf_token_clear))
         .merge(crate::lab_routes::routes())
         .merge(crate::studio_routes::routes())
+        .merge(crate::comfy_routes::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     let app = Router::new().route("/api/health", get(health)).nest("/api", api);
     let app = match &state.web_dir {

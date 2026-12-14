@@ -56,6 +56,11 @@ Run from the repo root. In PowerShell, prepend Rust first: `$env:Path = "$HOME\.
   A generation unloads chat models first and chat is refused until it ends; using chat stops
   `sd-server`. Its releases are one per commit: the tested one is pinned in `docs/DECISIONS.md` D-026.
 - `scripts/accept.sh studio` makes a real picture and a real one-second clip (about 2 minutes).
+- ComfyUI (`saraswati comfyui ...`, `comfyui.rs`, `comfyui/`): the portable build in `tools/ComfyUI`
+  with its own Python (the one exception to "Python only in uv environments", D-028) plus the
+  ComfyUI-GGUF extension. Loopback only, never proxied, `--offline` by default. Its data is in
+  `~/.saraswati/comfyui`, its own models in `~/.saraswati/models/comfyui`. Never click "Open" from
+  a test: it opens a browser on the real desktop.
 - Lab (`saraswati lab ...`, `lab/`, `jobs.rs`, `lab.rs`): a job runs under a detached
   `saraswati lab supervise` process, which keeps `target\release\saraswati.exe` locked until it
   ends. Don't rebuild during a job. Python lives only in `lab/*/.venv` (uv, pinned and locked);

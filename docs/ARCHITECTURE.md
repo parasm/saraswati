@@ -118,6 +118,15 @@ still answering; while it runs, chat and Lab jobs are refused with the reason; a
 stops an idle `sd-server`. A generation whose runner stops writing (the app was closed) is
 marked interrupted after a minute.
 
+## ComfyUI
+
+ComfyUI (`tools/ComfyUI`, its own Python, 127.0.0.1:8188, offline unless asked) is a fourth
+runtime that Saraswati starts and stops but does not sit in front of: a person uses ComfyUI's
+own page. `comfyui.rs` writes the file that points it at the model folders, copies in a
+starter workflow, keeps its output, input and settings under `~/.saraswati/comfyui`, and asks
+it to unload its models when chat or the Studio needs the GPU. It is never interrupted while
+it works, and never listens beyond this computer, because it has no sign-in.
+
 ## State
 
 Everything Saraswati owns is in `~/.saraswati`: `saraswati.db` (conversations, messages, audit,

@@ -86,3 +86,4 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] The Studio: pictures and short clips made on this PC (stable-diffusion.cpp `sd-server`), five models downloaded, acceptance check 20 (DECISIONS D-026)
 - [x] Large or slow models are allowed when the UI says so: a warning on the model, and on a slow size (DECISIONS D-026, D-027)
 - [x] Qwen4-35B-A3B as the strongest chat model that runs here, with its warning (DECISIONS D-027)
+- [x] ComfyUI installed beside the Studio: started and stopped by Saraswati, shares model files, hands the GPU back, acceptance check 21 (DECISIONS D-028)

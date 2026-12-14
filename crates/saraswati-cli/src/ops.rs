@@ -148,6 +148,8 @@ pub async fn runtime_command(app: Arc<Saraswati>, command: RuntimeCommand) -> Re
                 "ollama: {}",
                 if ollama { "stopped" } else { "not started by Saraswati, nothing to stop" }
             );
+            let comfy = runtime::stop_comfyui();
+            println!("ComfyUI: {}", if comfy { "stopped" } else { "not running, nothing to stop" });
             let studio = runtime::stop_sd_server();
             println!(
                 "sd-server (pictures and clips): {}",
@@ -301,6 +303,12 @@ pub async fn doctor(app: Arc<Saraswati>) -> Result<i32> {
             "llama-server program",
             "not found in tools/llama.cpp (only needed for llama.cpp models and the Lab)".into(),
         ),
+    }
+    match runtime::comfy_root() {
+        Some(path) => line(Some(true), "ComfyUI", path.display().to_string()),
+        None => {
+            line(None, "ComfyUI", "not found in tools/ComfyUI (optional: the node-graph workshop)".into())
+        }
     }
     match runtime::sd_binary() {
         Some(path) => {

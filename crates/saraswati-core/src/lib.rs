@@ -9,6 +9,7 @@ pub mod apps;
 pub mod bench;
 pub mod bench_agent;
 pub mod catalog;
+pub mod comfyui;
 pub mod direct;
 pub mod hf;
 pub mod jobs;

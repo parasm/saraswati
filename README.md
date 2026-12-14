@@ -214,6 +214,35 @@ like llama.cpp (no Python), which Saraswati starts when it is first needed.
   `cudart-sd-bin-win-cu12-x64.zip` from its releases page into `tools\sd.cpp`; the build this
   was tested with is recorded in `docs/DECISIONS.md` D-026.
 
+## ComfyUI
+
+[ComfyUI](https://github.com/Comfy-Org/ComfyUI) is installed beside the Studio, for what the
+Studio's form does not do: its own workflows, steps wired together by hand, models the Studio
+does not list. It is the project's own Windows build, unpacked in `tools\ComfyUI`.
+
+- **Start it:** Studio screen, "ComfyUI", Start, then Open. Or `saraswati comfyui start --open`.
+  It opens at `http://127.0.0.1:8188`. A starter workflow, "Z-Image Turbo (Saraswati)", is in its
+  list of workflows (the W key, or Workflows in its left bar): open it and press Run.
+- **This computer only.** ComfyUI has no sign-in, so it never listens on your network and
+  cannot be used from the phone. The Studio screen on the phone can start and stop it.
+- **Offline by default.** Its page cannot reach the internet and its cloud nodes are off.
+  `saraswati comfyui start --online` lifts that for one run, for example to let ComfyUI fetch
+  the files a template asks for.
+- **Models.** It looks in `%USERPROFILE%\.saraswati\models\comfyui` (its own; put files for
+  ComfyUI there, in `diffusion_models`, `text_encoders`, `vae`, `loras`, `checkpoints`) and in
+  the Studio's folder. The Studio's text encoders and VAEs work in ComfyUI as they are (use the
+  "CLIPLoader (GGUF)" node for the encoders); the Studio's main model files are in a format of
+  their own, which is why ComfyUI has its own Z-Image Turbo file.
+- **The GPU.** Starting ComfyUI unloads the chat model. When you chat or use the Studio again,
+  ComfyUI is asked to let go of its models and stays open; if it is in the middle of something,
+  chat waits and says so. `saraswati comfyui stop` (or Stop on the Studio screen) closes it.
+- **From a terminal:** `saraswati comfyui status`, and
+  `tools\node\node.exe comfyui\run-workflow.mjs comfyui\workflows\z-image-turbo.api.json out.png`
+  runs a workflow saved with ComfyUI's "Export (API)".
+- **Update it:** unpack a newer `ComfyUI_windows_portable_nvidia.7z` over `tools\ComfyUI`. What
+  you made, your workflows and your models are not in that folder, so they stay. The extension
+  `custom_nodes\ComfyUI-GGUF` has to be copied back in (`docs/DECISIONS.md` D-028).
+
 ## Where data lives
 
 | What | Where |
@@ -229,14 +258,16 @@ like llama.cpp (no Python), which Saraswati starts when it is first needed.
 | The Lab's Python environments and package cache | `lab\finetune\.venv`, `lab\heretic\.venv`, `tools\uv-cache`, `tools\uv-python` in this folder |
 | Picture and clip models | `%USERPROFILE%\.saraswati\models\media` |
 | Pictures and clips you made | `%USERPROFILE%\.saraswati\studio` |
+| ComfyUI: what you made, uploads, saved workflows, settings | `%USERPROFILE%\.saraswati\comfyui` |
+| Models only ComfyUI uses | `%USERPROFILE%\.saraswati\models\comfyui` |
 | Models pulled through Ollama | `%USERPROFILE%\.ollama\models` |
 | Files tools may write | `%USERPROFILE%\saraswati-workspace` |
-| Runtimes (Ollama, llama.cpp, stable-diffusion.cpp, Node, uv, llmfit) | `tools\` in this folder |
+| Runtimes (Ollama, llama.cpp, stable-diffusion.cpp, ComfyUI, Node, uv, llmfit) | `tools\` in this folder |
 | The installed app | `%LOCALAPPDATA%\Programs\Saraswati` |
 
 ## Uninstall cleanly
 
-1. Quit Saraswati from the tray, then `saraswati runtime stop` (Ollama, llama-server and the Studio runtime).
+1. Quit Saraswati from the tray, then `saraswati runtime stop` (Ollama, llama-server, the Studio runtime and ComfyUI).
 2. Delete `%LOCALAPPDATA%\Programs\Saraswati` and the two "Saraswati" shortcuts (Desktop, Start menu).
 3. Delete `%USERPROFILE%\.saraswati` (Saraswati's data) and, if you want the models gone too,
    `%USERPROFILE%\.ollama`.

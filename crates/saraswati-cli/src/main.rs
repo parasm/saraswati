@@ -3,6 +3,7 @@
 
 mod admin;
 mod chat;
+mod comfyui;
 mod hf;
 mod lab;
 mod ops;
@@ -91,6 +92,11 @@ enum Command {
         #[command(subcommand)]
         command: studio::StudioCommand,
     },
+    /// ComfyUI, the node-graph workshop that comes with Saraswati: start, stop, open.
+    Comfyui {
+        #[command(subcommand)]
+        command: comfyui::ComfyCommand,
+    },
     /// MCP servers whose tools Saraswati can use.
     Mcp {
         #[command(subcommand)]
@@ -146,6 +152,7 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Hf { command } => hf::run(Arc::new(Saraswati::open()?), command).await,
         Command::Lab { command } => lab::run(Arc::new(Saraswati::open()?), command).await.map(|()| 0),
         Command::Studio { command } => studio::run(Arc::new(Saraswati::open()?), command).await,
+        Command::Comfyui { command } => comfyui::run(Arc::new(Saraswati::open()?), command).await,
         Command::Tool { command } => ops::tool_command(Arc::new(Saraswati::open()?), command).await,
     }
 }

@@ -373,6 +373,10 @@ impl Saraswati {
         if crate::studio::active(&self.store).is_none() && crate::runtime::stop_sd_server() {
             unloaded.push("image and video runtime".into());
         }
+        // A ComfyUI that is idle is asked to let go of its models; a busy one is left to finish.
+        if matches!(self.yield_comfyui().await, Ok(true)) {
+            unloaded.push("ComfyUI's models".into());
+        }
         unloaded
     }
 
@@ -472,6 +476,8 @@ impl Saraswati {
         // An idle image and video runtime keeps its last model in memory for a few minutes;
         // a chat model needs that room now.
         crate::runtime::stop_sd_server();
+        // So does a ComfyUI that was used a moment ago. One that is working is not interrupted.
+        self.yield_comfyui().await.map_err(AppError::Other)?;
         match config.kind.as_str() {
             "ollama" => {
                 // A llama-server Saraswati started would be holding VRAM; stop it first.

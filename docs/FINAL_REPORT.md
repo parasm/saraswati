@@ -1,8 +1,9 @@
 # Final report
 
 Written 2026-12-14. Everything below was run on this PC; where something was not run, it says so.
-Sections 1 to 6 describe the build as it was first finished. **Section 7 was added later the
-same day** (pictures, clips and a larger chat model) and has the newest acceptance run.
+Sections 1 to 6 describe the build as it was first finished. **Sections 7 and 8 were added
+later the same day** (pictures, clips and a larger chat model; then ComfyUI). Section 8 has
+the newest acceptance run.
 
 **In one paragraph:** Saraswati is installed and works. All 19 acceptance checks pass (the
 brief's 16, plus three for the things you asked for during the build). Version 1 (know the
@@ -298,3 +299,55 @@ there. Decide whether the two non-open licences suit what you want to do with th
 **Next steps I would suggest.** (1) A "make a picture" tool so chat can use the Studio.
 (2) ffmpeg in `tools\` for sound and MP4 files that every phone plays. (3) A faster decoder
 for FastWan clips (a tiny autoencoder), which is where its time goes.
+
+## 8. Added after this report: ComfyUI (2026-12-14)
+
+You asked for ComfyUI to be set up as well.
+
+- **It is installed and works:** ComfyUI 0.48.0, the project's own Windows build, in
+  `tools\ComfyUI`, with its own Python and PyTorch, which see the RTX 5060 Ti.
+- **Start it** from the Studio screen ("ComfyUI", Start, Open) or with
+  `saraswati comfyui start --open`. A starter workflow, "Z-Image Turbo (Saraswati)", is in its
+  list of workflows and makes a picture in about 10 seconds once the model is loaded.
+- **It shares what it can.** The Studio's text encoders and VAEs work in ComfyUI. The Studio's
+  main model files do not (a different format), so ComfyUI has its own Z-Image Turbo file
+  (6.2 GB). Other models in ComfyUI need their own files; none were downloaded.
+- **It takes turns on the GPU.** Starting it unloads the chat model; chatting or using the
+  Studio asks ComfyUI to let go and leaves it open; a ComfyUI in the middle of something is
+  not interrupted.
+- **This computer only, offline by default.** ComfyUI has no sign-in, so it is not reachable
+  from the phone or the network.
+
+**The acceptance run after this work** (`scripts/accept.sh all`, unedited):
+
+```
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model gemma4:12b-it-qat is installed
+PASS  04 gpu             gemma4:12b-it-qat is entirely on the GPU (8098498476 bytes) at its configured context of 65536
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-3868; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word saffronsaffron (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-user rows
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 1 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 7 installed models have speed and tool-calling rows
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 35 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 4 (Mean response length 58.7 (was 406.0), PIQA acc_norm 0.6654 (was 0.6931)); saved locally, labelled modified; through llama-server its three answers total 123 characters against 3338 for the unmodified model
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+PASS  17 hf              search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+PASS  21 comfyui         ComfyUI 0.48.0 (PyTorch 2.14.1+cu130) on 127.0.0.1 only, offline; sees the Studio's files; 16 s PNG 768x768 533579 bytes saraswati-check_00005_.png through its API; chat took the GPU back (2848 to 64 MiB) and it stayed open; stopped
+---
+21 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+Check 18's wording predates today: the firewall rule it mentions has since been added.
+
+**Plainly, what is not done or not seen.** ComfyUI on the real screen (it was driven by a
+headless browser and through its API). Using it from the phone. Files for other models in
+ComfyUI. Disk: ComfyUI is 4.6 GB plus a 6.2 GB model; C: has 40% free.

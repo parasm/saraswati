@@ -4,7 +4,7 @@
 #   scripts/accept.sh v1            checks 1-13
 #   scripts/accept.sh all           checks 1-16, plus the extra checks
 #   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network, 19: applications,
-#                                   20: the Studio)
+#                                   20: the Studio, 21: ComfyUI)
 #   scripts/accept.sh <name>...     only the named checks (for example: build probe)
 #
 # One line per check: PASS, FAIL or SKIP with a reason. Exit status is non-zero if any check
@@ -673,6 +673,72 @@ check_studio() {
   MSG="a 768 x 768 picture ($picture) from the command line and from the Studio screen; ${notes}chat answers again afterwards"
 }
 
+check_comfyui() {
+  local t="$TMPROOT/comfyui" status stats listening out before after seen csp
+  new_env comfyui || return 1
+  mkdir -p "$t"
+  status="$(saraswati comfyui status --json)" || { MSG="saraswati comfyui status failed"; return 1; }
+  [ "$(printf '%s' "$status" | jq_js 'd.installed')" = "true" ] \
+    || { MSG="ComfyUI is not unpacked in tools/ComfyUI"; return 1; }
+  # A ComfyUI somebody started by hand, or one that is working, is not touched by a test.
+  [ "$(printf '%s' "$status" | jq_js 'd.external')" = "false" ] \
+    || { MSG="a ComfyUI that Saraswati did not start is answering on its port; stop it and run this check again"; return 1; }
+  [ "$(printf '%s' "$status" | jq_js 'd.busy === true')" = "false" ] \
+    || { MSG="ComfyUI is working on something; run this check when it has finished"; return 1; }
+
+  saraswati comfyui start || { MSG="ComfyUI did not start (log: ~/.saraswati/logs/comfyui.log)"; return 1; }
+  status="$(saraswati comfyui status --json)"
+  echo "$status"
+  [ "$(printf '%s' "$status" | jq_js 'd.running && d.ready')" = "true" ] || { MSG="ComfyUI is not answering after it was started"; return 1; }
+  # This computer only: it has no sign-in, so it must never listen on the network.
+  if command -v powershell >/dev/null 2>&1; then
+    listening="$(powershell -NoProfile -Command "(Get-NetTCPConnection -LocalPort 8188 -State Listen | Select-Object -ExpandProperty LocalAddress | Sort-Object) -join ','" | tr -d '\r')"
+  else
+    listening="$(ss -ltnH "sport = :8188" | awk '{print $4}' | sed 's/:[0-9]*$//' | sort | paste -sd, -)"
+  fi
+  echo "listening on: $listening"
+  [ "$listening" = "127.0.0.1" ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI is listening on '$listening', not on 127.0.0.1 alone"; return 1; }
+  # Started offline: its page carries a policy that keeps it from the internet.
+  csp="$(curl -s -m 10 -D - -o /dev/null http://127.0.0.1:8188/ | tr -d '\r' | grep -i '^content-security-policy:' | head -1)"
+  echo "$csp"
+  [ -n "$csp" ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI's page has no content policy, so it was not started offline"; return 1; }
+  # Its own PyTorch sees the NVIDIA card.
+  stats="$(curl -s -m 10 http://127.0.0.1:8188/system_stats)"
+  [ "$(printf '%s' "$stats" | jq_js 'd.devices.some(g => g.type === "cuda" && /NVIDIA/.test(g.name))')" = "true" ] \
+    || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI does not see the NVIDIA GPU"; return 1; }
+  # It sees the Studio's files and its own, and the starter workflow is in its list.
+  seen="$(curl -s -m 20 http://127.0.0.1:8188/object_info/VAELoader | jq_js 'd.VAELoader.input.required.vae_name[0].includes("ae.safetensors")')"
+  [ "$seen" = "true" ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI does not list the Studio's VAE file"; return 1; }
+  seen="$(curl -s -m 20 http://127.0.0.1:8188/object_info/CLIPLoaderGGUF | jq_js 'd.CLIPLoaderGGUF.input.required.clip_name[0].includes("Qwen3-4B-Instruct-2507-Q4_K_M.gguf")')"
+  [ "$seen" = "true" ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI does not list the Studio's text encoder (is the GGUF loader in custom_nodes?)"; return 1; }
+  [ -f "$HOME/.saraswati/comfyui/user/default/workflows/Z-Image Turbo (Saraswati).json" ] \
+    || { saraswati comfyui stop --force >/dev/null; MSG="the starter workflow is not in ComfyUI's list of workflows"; return 1; }
+
+  # A real picture through ComfyUI's own API (a fresh seed, so it is not answered from its cache).
+  out="$(node comfyui/run-workflow.mjs comfyui/workflows/z-image-turbo.api.json "$(winpath "$t/comfy.png")" --seed "$((RANDOM * 32768 + RANDOM))" | tr -d '\r')"
+  echo "workflow: $out"
+  case "$out" in "ok "*" PNG 768x768 "*) ;; *) saraswati comfyui stop --force >/dev/null; MSG="the workflow did not make a 768 x 768 picture: $out"; return 1 ;; esac
+  [ "$(wc -c <"$t/comfy.png")" -gt 100000 ] || { saraswati comfyui stop --force >/dev/null; MSG="the picture file is suspiciously small"; return 1; }
+
+  # Chat takes the GPU back: ComfyUI lets go of its models and stays open.
+  before="$(curl -s -m 10 http://127.0.0.1:8188/system_stats | jq_js 'Math.round(d.devices[0].torch_vram_total / 1048576)')"
+  saraswati chat -m "$MODEL" --tools none --no-think "Say OK." >/dev/null \
+    || { saraswati comfyui stop --force >/dev/null; MSG="chat did not answer while ComfyUI was open"; return 1; }
+  after="$(curl -s -m 10 http://127.0.0.1:8188/system_stats | jq_js 'Math.round(d.devices[0].torch_vram_total / 1048576)')"
+  echo "ComfyUI's GPU memory: $before MiB before the chat request, $after MiB after"
+  [ "$before" -gt 2000 ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI held only $before MiB after making a picture, so the hand-over was not tested"; return 1; }
+  [ "$after" -lt 1000 ] || { saraswati comfyui stop --force >/dev/null; MSG="ComfyUI still held $after MiB of GPU memory after chat asked for the GPU"; return 1; }
+  [ "$(saraswati comfyui status --json | jq_js 'd.running && d.ready')" = "true" ] \
+    || { MSG="ComfyUI was not running any more after chat took the GPU"; return 1; }
+
+  # Stopped again, and nothing is left listening.
+  saraswati comfyui stop >/dev/null || { MSG="ComfyUI could not be stopped"; return 1; }
+  sleep 1
+  curl -s -m 3 -o /dev/null http://127.0.0.1:8188/system_stats && { MSG="ComfyUI still answers after it was stopped"; return 1; }
+  saraswati models unload >/dev/null 2>&1
+  MSG="ComfyUI $(printf '%s' "$stats" | jq_js 'd.system.comfyui_version') (PyTorch $(printf '%s' "$stats" | jq_js 'd.system.pytorch_version')) on 127.0.0.1 only, offline; sees the Studio's files; ${out#ok } through its API; chat took the GPU back ($before to $after MiB) and it stayed open; stopped"
+}
+
 check_finetune_smoke() {
   local t="$TMPROOT/finetune-smoke" r listed
   new_env finetune-smoke || return 1
@@ -768,7 +834,7 @@ check_import() {
 V1_CHECKS="build probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench ui"
 V2_CHECKS="finetune-smoke heretic-smoke import"
 # Not in the brief: features the owner added later. Run with `extra`, or as part of `all`.
-EXTRA_CHECKS="hf lan apps studio"
+EXTRA_CHECKS="hf lan apps studio comfyui"
 ALL_CHECKS="$V1_CHECKS $V2_CHECKS $EXTRA_CHECKS"
 
 number_of() {

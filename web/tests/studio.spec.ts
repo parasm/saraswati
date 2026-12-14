@@ -196,6 +196,51 @@ test('a result is shown even when the status check is the first to see that it i
   expect(progressAsked, 'the page asked once more how the generation ended').toBeGreaterThan(askedBeforeTheEnd);
 });
 
+test('ComfyUI is started and stopped from the Studio screen', async ({ page, backend }) => {
+  test.setTimeout(300_000);
+  // "Open" puts a browser window on the owner's real desktop: never from a test.
+  let openAsked = 0;
+  await page.route('**/api/comfyui/open', async (route) => {
+    openAsked += 1;
+    await route.abort();
+  });
+  const before = await backend.api<{ installed: boolean; running: boolean; external: boolean; busy: boolean | null }>('/comfyui');
+  expect(before.installed, 'ComfyUI is unpacked in tools/ComfyUI').toBe(true);
+  expect(before.external, 'no ComfyUI started by hand is in the way').toBe(false);
+  // One left running by an earlier run is stopped, unless it is working (then this test fails
+  // with ComfyUI's own reason instead of destroying somebody's work).
+  if (before.running) await backend.api('/comfyui/stop', { body: {} });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, backend);
+  await page.getByTestId('nav-studio').click();
+  const card = page.getByTestId('comfy-card');
+  await expect(card).toHaveAttribute('data-installed', 'true');
+  await expect(card).toHaveAttribute('data-running', 'false');
+  await expect(card).toContainText('this computer only');
+  // On the PC itself there is no "use it at the PC" note.
+  await expect(page.getByTestId('comfy-remote-note')).toHaveCount(0);
+
+  await page.getByTestId('comfy-start').click();
+  await expect(page.getByTestId('comfy-running')).toBeVisible({ timeout: 240_000 });
+  await expect(card).toHaveAttribute('data-running', 'true');
+  // It really answers, on this computer.
+  const stats = (await (await fetch('http://127.0.0.1:8188/system_stats')).json()) as { system: { comfyui_version: string } };
+  expect(stats.system.comfyui_version).toMatch(/^\d+\.\d+/);
+  await expect(card).toContainText(`ComfyUI ${stats.system.comfyui_version}`);
+  await card.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, 'studio-comfyui.png') });
+  await expect(page.getByTestId('comfy-open')).toBeEnabled();
+
+  await page.getByTestId('comfy-stop').click();
+  await expect(card).toHaveAttribute('data-running', 'false', { timeout: 30_000 });
+  await expect(page.getByTestId('comfy-start')).toBeEnabled();
+  await expect.poll(async () => fetch('http://127.0.0.1:8188/system_stats').then(() => 'answers', () => 'gone')).toBe('gone');
+  expect(openAsked, 'the test never asked for a browser window').toBe(0);
+});
+
 test('the Studio on a phone-sized screen', async ({ page, backend }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, backend);

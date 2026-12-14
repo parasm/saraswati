@@ -598,3 +598,60 @@ returns, and written on their own line); a model tuned with thinking off answere
   those flags; the flags come from the catalog only, never from a request.
 - **From the research, not re-checked here:** that it leads the open models small enough for
   this PC on public rankings, and reports of very long thinking on hard problems.
+
+## D-028: ComfyUI beside the Studio (2026-12-14)
+
+- **Asked for by the owner:** "Make sure to also setup comfyUI".
+- **What it is for here.** The Studio is a form over five models. ComfyUI is the workshop for
+  everything else: its own workflows, chained steps, models the Studio does not list. Saraswati
+  does not reimplement it or put it behind its own UI; it installs it, starts and stops it,
+  shares model files with it, keeps what is made in it, and takes the GPU back from it.
+- **Version.** ComfyUI v0.48.0 (2026-12-09), `ComfyUI_windows_portable_nvidia.7z`, 2.05 GB,
+  SHA-256 `66356e4e...1d3d08`, equal to the digest GitHub publishes. Unpacked with 7-Zip into
+  `tools/ComfyUI` (4.6 GB, 65,868 files); the archive is kept in `tools/_downloads/comfyui`.
+  It brings Python 3.13.14 and PyTorch 2.14.1+cu130, which sees the RTX 5060 Ti.
+- **A departure from the brief, on purpose.** The brief keeps Python in uv environments inside
+  the repo. ComfyUI's portable build carries its own Python instead. It is the project's own
+  supported way to run on Windows, touches no system Python (it is started with `-s`), and is
+  removed by deleting one folder, which is what the rule is there to guarantee. Building the
+  same thing by hand in a uv environment would have meant choosing the PyTorch build ourselves
+  and re-doing it at every update.
+- **One extension: ComfyUI-GGUF** (`city96/ComfyUI-GGUF`, Apache-2.0), pinned to commit
+  `6ea2651e7df6` (2026-01-12), zip SHA-256 `aad273a0...4947ac`, copied into
+  `tools/ComfyUI/ComfyUI/custom_nodes`. Its 1,426 lines were searched for network and process
+  calls before it was installed: none. Its three Python packages (gguf 0.19.0, sentencepiece,
+  protobuf) went into ComfyUI's own Python. It is what lets ComfyUI load the text encoders the
+  Studio already has. ComfyUI-Manager, which installs further extensions from the internet,
+  is not switched on.
+- **How it is run.** `python_embeded\python.exe -s ComfyUI\main.py --listen 127.0.0.1 --port
+  8188 --disable-auto-launch --offline --extra-model-paths-config ~/.saraswati/run/comfyui-models.yaml
+  --output-directory, --input-directory, --user-directory, --temp-directory` under
+  `~/.saraswati/comfyui`. So: this computer only (ComfyUI has no sign-in; it is never put on the
+  network, and not passed through Saraswati's server either); offline by default (its page gets
+  a policy that keeps it from the internet and its cloud nodes are off; `saraswati comfyui start
+  --online` lifts that); and everything a person makes or saves in it is outside `tools/`.
+- **Shared model files.** The file Saraswati writes for ComfyUI lists two folders: its own,
+  `~/.saraswati/models/comfyui` (the default, where files fetched for ComfyUI go), and the
+  Studio's. Tried here: the Studio's VAE and its Qwen3-4B text encoder (GGUF, through the
+  extension) load and work. The Studio's Z-Image file does **not**: it is in
+  stable-diffusion.cpp's own GGUF layout and ComfyUI's loader rejects it ("size mismatch for
+  x_pad_token"). So ComfyUI has its own copy of that one file,
+  `Comfy-Org/z_image_turbo`: `split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors`
+  (6.20 GB, Apache-2.0, checked against its published SHA-256). The Studio's other main model
+  files were not tried in ComfyUI.
+- **A starter workflow.** `comfyui/workflows/Z-Image Turbo (Saraswati).json` is copied into
+  ComfyUI's list of workflows when it is started (never over an existing one). It is the
+  official Z-Image template's graph with the loaders pointed at the files that are here; it
+  was written out by ComfyUI's own page from the API form and then loaded and run from that
+  page in a headless browser. `comfyui/workflows/z-image-turbo.api.json` is the same graph in
+  the form programs send, and `comfyui/run-workflow.mjs` runs such a file from a terminal.
+- **The GPU.** Starting ComfyUI unloads the chat models and stops an idle Studio runtime.
+  When chat, the Studio or "Unload all" needs the GPU, a ComfyUI that Saraswati started and
+  that is idle is asked to unload its models (`POST /free`) and stays open; measured, the card
+  went from 10.1 GB used to 1.2 GB. One that is working is not interrupted: chat and the
+  Studio say that ComfyUI has the GPU. A ComfyUI started by hand is noticed and left alone.
+- **Measured here.** Start: 16 s the first time, 6 s after. A 768 x 768 Z-Image picture through
+  its API: 20 s with the model loading, 10 to 14 s after.
+- **Not done.** Using ComfyUI from the phone (it would need a sign-in in front of it). ComfyUI
+  files for the other models: FLUX.3, LTX-2.5 with sound and Ming-Image each need their own
+  ComfyUI-format files, several GB to tens of GB apiece; nothing of that was downloaded.

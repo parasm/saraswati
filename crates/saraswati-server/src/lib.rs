@@ -5,6 +5,7 @@
 //! `Host` header is not one of the addresses the server listens on are refused, which stops a
 //! web page from reaching the API through DNS rebinding. No CORS headers are ever sent.
 
+mod comfy_routes;
 mod lab_routes;
 mod routes;
 mod studio_routes;

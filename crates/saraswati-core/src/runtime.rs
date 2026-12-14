@@ -516,6 +516,160 @@ pub fn stop_sd_server() -> bool {
     stopped
 }
 
+// --- ComfyUI --------------------------------------------------------------------------------------
+
+/// The name ComfyUI goes by in PID files and logs.
+pub const COMFY_NAME: &str = "comfyui";
+/// Its process is the Python that comes inside its folder.
+pub const COMFY_PROGRAM: &str = "python";
+/// ComfyUI's usual port, so its own documentation and bookmarks apply.
+pub const COMFY_DEFAULT_PORT: u16 = 8188;
+
+/// The unpacked portable build: `tools/ComfyUI` with `python_embeded` and `ComfyUI/main.py` inside.
+pub fn comfy_root() -> Option<PathBuf> {
+    let root = tools_dir().join("ComfyUI");
+    (comfy_python(&root).is_file() && root.join("ComfyUI").join("main.py").is_file()).then_some(root)
+}
+
+fn comfy_python(root: &Path) -> PathBuf {
+    root.join("python_embeded").join(exe("python"))
+}
+
+pub fn comfy_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
+/// The command line ComfyUI is started with (after the Python program itself).
+pub fn comfy_args(root: &Path, port: u16, model_paths: &Path, data: &Path, online: bool) -> Vec<String> {
+    let text = |p: PathBuf| p.display().to_string();
+    let mut args = vec![
+        // Python: ignore packages installed for the Windows user, use only its own.
+        "-s".into(),
+        text(root.join("ComfyUI").join("main.py")),
+        // This computer only. ComfyUI has no sign-in, so it is never put on the network.
+        "--listen".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.to_string(),
+        "--disable-auto-launch".into(),
+        "--extra-model-paths-config".into(),
+        text(model_paths.to_path_buf()),
+        // What a person makes stays out of the program folder, so replacing the program keeps it.
+        "--output-directory".into(),
+        text(data.join("output")),
+        "--input-directory".into(),
+        text(data.join("input")),
+        "--user-directory".into(),
+        text(data.join("user")),
+        "--temp-directory".into(),
+        text(data.to_path_buf()),
+    ];
+    if !online {
+        // Its page may not talk to the internet, and its cloud ("partner") nodes are off.
+        args.push("--offline".into());
+    }
+    args
+}
+
+/// ComfyUI's own report about itself, if it answers.
+pub async fn comfy_stats(port: u16) -> Option<serde_json::Value> {
+    let client = crate::providers::http_client();
+    let response = client
+        .get(format!("{}/system_stats", comfy_url(port)))
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    response.json().await.ok()
+}
+
+/// Whether ComfyUI is working on something or has work waiting. `None` when it does not answer.
+pub async fn comfy_busy(port: u16) -> Option<bool> {
+    let client = crate::providers::http_client();
+    let response =
+        client.get(format!("{}/queue", comfy_url(port))).timeout(Duration::from_secs(3)).send().await.ok()?;
+    let queue: serde_json::Value = response.json().await.ok()?;
+    let waiting = |key: &str| queue[key].as_array().is_some_and(|list| !list.is_empty());
+    Some(waiting("queue_running") || waiting("queue_pending"))
+}
+
+/// Asks ComfyUI to unload its models and give back the memory. It stays running.
+pub async fn comfy_free(port: u16) -> bool {
+    let client = crate::providers::http_client();
+    let body = serde_json::json!({ "unload_models": true, "free_memory": true });
+    let asked = client
+        .post(format!("{}/free", comfy_url(port)))
+        .json(&body)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success());
+    if asked {
+        // It lets go between two steps of its own loop, a moment after answering.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    asked
+}
+
+/// Starts ComfyUI on `port` unless the one Saraswati started earlier still answers there.
+/// Returns the PID when this call started it.
+pub async fn start_comfyui(
+    port: u16,
+    own_models: &Path,
+    studio_models: &Path,
+    data: &Path,
+    online: bool,
+) -> Result<Option<u32>> {
+    let ours = managed_pid(COMFY_NAME, COMFY_PROGRAM).is_some();
+    if ours && comfy_stats(port).await.is_some() {
+        return Ok(None);
+    }
+    let root = comfy_root().ok_or_else(|| {
+        RuntimeError::NotInstalled("ComfyUI".into(), tools_dir().join("ComfyUI").display().to_string())
+    })?;
+    stop(COMFY_NAME, COMFY_PROGRAM);
+    if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+        return Err(RuntimeError::Other(format!(
+            "port {port} on this computer is in use by another program (perhaps a ComfyUI you started yourself), so Saraswati cannot start ComfyUI there"
+        )));
+    }
+    let model_paths = stable_dir().join("run").join("comfyui-models.yaml");
+    if let Some(parent) = model_paths.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    }
+    std::fs::write(&model_paths, crate::comfyui::model_paths_yaml(own_models, studio_models))
+        .map_err(|e| RuntimeError::Other(e.to_string()))?;
+    let args = comfy_args(&root, port, &model_paths, data, online);
+    let env =
+        [("PYTHONUTF8".to_string(), "1".to_string()), ("PYTHONUNBUFFERED".to_string(), "1".to_string())];
+    let pid = spawn_detached(COMFY_NAME, &comfy_python(&root), &args, &env)?;
+    // Importing PyTorch and its node packs takes a while, longest on the first start.
+    let deadline = std::time::Instant::now() + Duration::from_secs(180);
+    while std::time::Instant::now() < deadline {
+        if comfy_stats(port).await.is_some() {
+            return Ok(Some(pid));
+        }
+        if managed_pid(COMFY_NAME, COMFY_PROGRAM).is_none() {
+            break; // it ended already: the log says why
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err(RuntimeError::NotReady(
+        "ComfyUI".into(),
+        comfy_url(port),
+        180,
+        log_file(COMFY_NAME).display().to_string(),
+    ))
+}
+
+/// Stops the ComfyUI Saraswati started.
+pub fn stop_comfyui() -> bool {
+    stop(COMFY_NAME, COMFY_PROGRAM)
+}
+
 /// Stops the process Saraswati started under `name`, and its children. Returns whether anything was stopped.
 pub fn stop(name: &str, program: &str) -> bool {
     let Some(pid) = managed_pid(name, program) else {
@@ -611,6 +765,20 @@ mod tests {
         assert!(line.contains("--api-key-file") && !line.contains("--api-key "), "{line}");
         assert!(line.contains("--offload-to-cpu") && line.contains("--weight-residency-ttl 300"), "{line}");
         assert!(![1234, 8181, 11434, 7777].contains(&SD_DEFAULT_PORT));
+    }
+
+    #[test]
+    fn comfyui_stays_on_this_computer_and_offline_unless_asked() {
+        let root = Path::new("tools").join("ComfyUI");
+        let args = comfy_args(&root, 8188, Path::new("run/models.yaml"), Path::new("data"), false);
+        let line = args.join(" ");
+        assert!(line.contains("--listen 127.0.0.1 --port 8188 --disable-auto-launch"), "{line}");
+        assert!(line.contains("--offline"), "{line}");
+        assert!(line.contains("--extra-model-paths-config") && line.contains("--user-directory"), "{line}");
+        assert!(args[1].ends_with("main.py"));
+        let online = comfy_args(&root, 8188, Path::new("run/models.yaml"), Path::new("data"), true);
+        assert!(!online.iter().any(|a| a == "--offline"));
+        assert!(!online.iter().any(|a| a == "0.0.0.0"), "never every interface");
     }
 
     #[test]

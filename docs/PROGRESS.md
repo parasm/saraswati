@@ -1,9 +1,9 @@
 # Progress
 
-> **Resume here:** the build is finished and has been extended once since. `v1` and `v2` are tagged;
-> the Studio (pictures and clips) and Qwen4 were added on 2026-12-14 at the owner's request, and
-> `scripts/accept.sh all` then gave: 20 passed, 0 failed, 0 skipped. Read
-> `docs/FINAL_REPORT.md` first (section 7 is the addition). Still needing the owner: looking at the
+> **Resume here:** the build is finished and has been extended twice since. `v1` and `v2` are tagged;
+> the Studio (pictures and clips) and Qwen4, then ComfyUI, were added on 2026-12-14 at the owner's request, and
+> `scripts/accept.sh all` then gave: 21 passed, 0 failed, 0 skipped (the newest run, after ComfyUI was added). Read
+> `docs/FINAL_REPORT.md` first (sections 7 and 8 are the additions). Still needing the owner: looking at the
 > app and a clip on the real screen and phone, EXPO in the BIOS. Next real work, if asked: a
 > "make a picture" tool for chat, sound for LTX-2.5 clips (needs ffmpeg), a Lab run on a larger base.
 
@@ -499,3 +499,81 @@ for chat (the owner had asked a chat model for a picture; chat cannot call the S
 Playback of a clip on the phone. Reading the FLUX licence text (gated repository). Longer
 clips than 5 seconds. This session's shell was elevated, so its test runtimes were too; they
 were stopped at the end.
+
+## 2026-12-14, ComfyUI, at the owner's request
+
+**Asked:** "Make sure to also setup comfyUI", and whether there is any harm in downloading the
+larger models to the D: drive instead.
+
+**What I did.**
+- ComfyUI v0.48.0, the portable NVIDIA build, checksum equal to GitHub's, unpacked into
+  `tools/ComfyUI`; the ComfyUI-GGUF extension at a pinned commit, read first (D-028).
+- `comfyui.rs`, `saraswati comfyui status|start|stop|open`, `/api/comfyui...`, a ComfyUI card on
+  the Studio screen, a starter workflow, `comfyui/run-workflow.mjs`, acceptance check 21 and a
+  browser test that starts and stops it from the screen.
+- Chat, the Studio and "Unload all" ask an idle ComfyUI to let go of the GPU; a working one is
+  not interrupted.
+
+**Evidence** (real output, trimmed):
+
+```
+$ python_embeded\python.exe -s -c "import torch ..."
+python 3.13.14 | torch 2.14.1+cu130 | cuda True NVIDIA GeForce RTX 5060 Ti
+$ saraswati comfyui start
+ComfyUI 0.48.0 is running at http://127.0.0.1:8188 (this computer only, offline)
+$ node comfyui/run-workflow.mjs comfyui/workflows/z-image-turbo.api.json out.png
+ok in 20 s: saraswati-check_00001_.png, 554983 bytes, PNG 768x768        (12 s once loaded)
+GPU in use after two pictures: 10051 MiB
+GPU in use after asking it to let go: 1219 MiB
+$ saraswati chat -m qwen3.5:4b-q4_K_M "Say OK."       # with ComfyUI's model loaded
+[36 prompt + 2 reply tokens, 80.3 tok/s]              # ComfyUI stayed open, idle
+```
+
+The starter workflow was loaded and run from ComfyUI's own page in a headless browser:
+"run from the page: success in 10 s". The first try, with the Studio's own Z-Image file, failed
+in ComfyUI's loader ("size mismatch for x_pad_token"): that file is in stable-diffusion.cpp's
+layout. ComfyUI therefore has its own 6.2 GB Z-Image file; the text encoder and VAE are shared.
+
+```
+$ scripts/accept.sh all
+PASS  01 build           release build, tests, fmt, clippy, web lint and web build are clean
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model gemma4:12b-it-qat is installed
+PASS  04 gpu             gemma4:12b-it-qat is entirely on the GPU (8098498476 bytes) at its configured context of 65536
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-3868; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word saffronsaffron (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-user rows
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 1 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 7 installed models have speed and tool-calling rows
+PASS  13 ui              headless UI tests passed (stream, approve, deny, switch model, fit badges); shell bundle: app/src-tauri/target/release/bundle/nsis/Saraswati_0.1.0_x64-setup.exe
+PASS  14 finetune-smoke  trained Qwen3.5 0.8B on 150 synthetic examples in 35 s (loss 2.22 to 0.00, peak GPU 1964 MiB); answers ending with the taught line on unseen questions: base 0%, tuned 100%
+PASS  15 heretic-smoke   Heretic 2.1.0, preset terse, on Qwen3.5 0.8B, 4 trials; kept trial 4 (Mean response length 58.7 (was 406.0), PIQA acc_norm 0.6654 (was 0.6931)); saved locally, labelled modified; through llama-server its three answers total 123 characters against 3338 for the unmodified model
+PASS  16 import          lab-signoff-smoke (GGUF made by the Lab, 0.83 GB) is in the model list as fine-tuned and answered through llama-server with the taught sign-off
+PASS  17 hf              search and file listing work; Qwen3.5-2B-Q4_K_M.gguf matches its published SHA-256, is registered, and answered through llama-server; a gated repository is refused with an explanation
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)
+PASS  20 studio          a 768 x 768 picture (flux2-klein-4b) from the command line and from the Studio screen; a 1-second clip (fastwan22-5b) while chat was refused with the reason; chat answers again afterwards
+PASS  21 comfyui         ComfyUI 0.48.0 (PyTorch 2.14.1+cu130) on 127.0.0.1 only, offline; sees the Studio's files; 16 s PNG 768x768 533579 bytes saraswati-check_00005_.png through its API; chat took the GPU back (2848 to 64 MiB) and it stayed open; stopped
+---
+21 passed, 0 failed, 0 skipped (logs: target/accept/)
+```
+
+**The D: drive, measured** (`winsat disk`, both NVMe, both report healthy, D: is empty):
+
+| | C: KLEVV C910G 1 TB | D: Intel 660p 512 GB |
+|---|---|---|
+| Sequential read | 4,578 MB/s | 1,187 MB/s |
+| Random read | 357 MB/s | 124 MB/s |
+| Sequential write | 4,933 MB/s | 1,015 MB/s (short test) |
+
+Nothing was moved. Models on D: would load about four times slower from cold (a 25 GB model:
+about 21 s instead of 5), and every model folder is at a fixed place under `~/.saraswati`, so
+moving one means a folder link or a new setting. C: has 40% free.
+
+**Not done, or not checked.** ComfyUI from the phone. ComfyUI files for FLUX.3, LTX-2.5 (with
+sound) or Ming-Image. The Studio's other main model files were not tried in ComfyUI. The
+"Open ComfyUI" button and `saraswati comfyui open` were not exercised, on purpose: they open a
+browser on the real desktop. ComfyUI's page itself was loaded and used in a headless browser.

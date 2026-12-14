@@ -7,6 +7,7 @@ import { ago, gb, gbNumber, speed } from '../lib/format';
 import { useStore } from '../lib/store';
 import { IconAlert, IconDownload, IconImage, IconRefresh, IconStop, IconTrash, IconX } from '../ui/icons';
 import { Banner, ConfirmDialog, ErrorBanner, Skeleton, toast } from '../ui/primitives';
+import { ComfySection } from './ComfySection';
 import {
   STATUS_TEXT,
   cancelGeneration,
@@ -138,6 +139,8 @@ export function StudioScreen({ id }: { id: string | null }) {
         />
 
         <ModelsSection status={status} />
+
+        <ComfySection />
       </div>
     </div>
   );

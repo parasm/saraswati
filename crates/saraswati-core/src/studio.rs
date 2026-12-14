@@ -1089,6 +1089,8 @@ async fn run_inner(app: &Saraswati, id: &str, body: Value) -> std::result::Resul
             still_loaded.join(", ")
         )));
     }
+    // ComfyUI, if it is open, is asked to let go of its models; if it is working, this waits its turn.
+    app.yield_comfyui().await?;
     if cancel_wanted(store, id) {
         return Err(Stop::Cancelled);
     }
