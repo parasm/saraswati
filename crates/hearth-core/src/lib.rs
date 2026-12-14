@@ -3,10 +3,19 @@
 //! Modules arrive phase by phase (see `docs/PLAN.md`): probe, providers, catalog, agent, tools,
 //! permissions, store, jobs.
 
+pub mod agent;
+pub mod app;
+pub mod bench;
+pub mod catalog;
+pub mod mcp;
 pub mod paths;
 pub mod permissions;
 pub mod probe;
+pub mod providers;
+pub mod runtime;
+pub mod settings;
 pub mod store;
+pub mod tools;
 
 /// Version of the Hearth core library, shown by `hearth --version` and the server's status route.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,386 @@
+//! Starting and stopping the model runtimes Hearth manages itself (Ollama and llama-server,
+//! unpacked under `tools/`). User-level processes only: no services, no installers, no admin.
+//!
+//! Hearth only ever stops a process it started, identified by the PID file it wrote and checked
+//! against the program name before anything is killed.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use crate::store::Store;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("{0} was not found. Expected it under {1} (see README: installing runtimes)")]
+    NotInstalled(String, String),
+    #[error("could not start {0}: {1}")]
+    Spawn(String, String),
+    #[error("{0} did not answer at {1} within {2} s; see the log at {3}")]
+    NotReady(String, String, u64, String),
+    #[error("{0}")]
+    Other(String),
+}
+
+pub type Result<T> = std::result::Result<T, RuntimeError>;
+
+/// Settings for the managed Ollama process.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OllamaRuntime {
+    /// `f16` (default), `q8_0` or `q4_0`. Applies to every model: Ollama has no per-model switch.
+    #[serde(default)]
+    pub kv_cache_type: Option<String>,
+    /// How long a model stays loaded after its last use, for example `10m`.
+    #[serde(default = "default_keep_alive")]
+    pub keep_alive: String,
+    /// Where model files are stored. `None` is Ollama's default (`~/.ollama/models`).
+    #[serde(default)]
+    pub models_dir: Option<PathBuf>,
+}
+
+fn default_keep_alive() -> String {
+    "10m".into()
+}
+
+impl Default for OllamaRuntime {
+    fn default() -> Self {
+        Self { kv_cache_type: None, keep_alive: default_keep_alive(), models_dir: None }
+    }
+}
+
+impl OllamaRuntime {
+    pub fn load(store: &Store) -> Self {
+        store.get_setting("runtime.ollama").ok().flatten().unwrap_or_default()
+    }
+
+    pub fn save(&self, store: &Store) -> crate::store::Result<()> {
+        store.set_setting("runtime.ollama", self)
+    }
+}
+
+/// One llama-server launch: a GGUF file and the levers that Ollama does not expose.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct LlamaServerSpec {
+    pub model_path: PathBuf,
+    /// Name the server reports for the model.
+    pub alias: String,
+    pub ctx: u32,
+    /// Layers on the GPU; `None` means all.
+    #[serde(default)]
+    pub gpu_layers: Option<u32>,
+    /// Keep the MoE experts of the first N layers in system RAM (`--n-cpu-moe N`).
+    #[serde(default)]
+    pub n_cpu_moe: Option<u32>,
+    /// Keep every MoE expert in system RAM (`--cpu-moe`).
+    #[serde(default)]
+    pub cpu_moe: bool,
+    /// KV cache type for keys and values (`-ctk` / `-ctv`), for example `q8_0`.
+    #[serde(default)]
+    pub kv_cache_type: Option<String>,
+    /// Vision projector file (`--mmproj`).
+    #[serde(default)]
+    pub mmproj: Option<PathBuf>,
+    #[serde(default)]
+    pub extra_args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RuntimeStatus {
+    pub name: String,
+    /// The PID Hearth started, if its PID file is present and the process is alive.
+    pub pid: Option<u32>,
+    pub managed_running: bool,
+    pub binary: Option<PathBuf>,
+    pub log_path: PathBuf,
+}
+
+/// `HEARTH_TOOLS_DIR`, else `<project>/tools`, else `<data dir>/tools`.
+pub fn tools_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("HEARTH_TOOLS_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    if let Some(project) = crate::settings::project_dir() {
+        let tools = project.join("tools");
+        if tools.is_dir() {
+            return tools;
+        }
+    }
+    stable_dir().join("tools")
+}
+
+/// Runtime state (PID files, logs) lives in the real data folder even when `HEARTH_DATA_DIR`
+/// points a test at a throwaway one, so a test never loses track of a shared runtime.
+fn stable_dir() -> PathBuf {
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join(if cfg!(windows) { "Hearth" } else { "hearth" })
+}
+
+fn exe(name: &str) -> String {
+    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
+fn find_binary(folder: &str, program: &str) -> Option<PathBuf> {
+    let direct = tools_dir().join(folder).join(exe(program));
+    if direct.is_file() {
+        return Some(direct);
+    }
+    // Fall back to PATH.
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|dir| dir.join(exe(program))).find(|candidate| candidate.is_file())
+}
+
+pub fn ollama_binary() -> Option<PathBuf> {
+    find_binary("ollama", "ollama")
+}
+
+pub fn llama_binary(program: &str) -> Option<PathBuf> {
+    find_binary("llama.cpp", program)
+}
+
+fn pid_file(name: &str) -> PathBuf {
+    stable_dir().join("run").join(format!("{name}.pid"))
+}
+
+pub fn log_file(name: &str) -> PathBuf {
+    stable_dir().join("logs").join(format!("{name}.log"))
+}
+
+fn process_matches(system: &System, pid: u32, expected: &str) -> bool {
+    system
+        .process(Pid::from_u32(pid))
+        .map(|p| p.name().to_string_lossy().to_lowercase().contains(&expected.to_lowercase()))
+        .unwrap_or(false)
+}
+
+fn refreshed() -> System {
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system
+}
+
+/// The PID Hearth started for `name`, if that process is still alive and still the right program.
+pub fn managed_pid(name: &str, program: &str) -> Option<u32> {
+    let pid: u32 = std::fs::read_to_string(pid_file(name)).ok()?.trim().parse().ok()?;
+    if process_matches(&refreshed(), pid, program) { Some(pid) } else { None }
+}
+
+pub fn status(name: &str, program: &str, binary: Option<PathBuf>) -> RuntimeStatus {
+    let pid = managed_pid(name, program);
+    RuntimeStatus { name: name.into(), pid, managed_running: pid.is_some(), binary, log_path: log_file(name) }
+}
+
+fn spawn_detached(name: &str, program: &Path, args: &[String], env: &[(String, String)]) -> Result<u32> {
+    let log_path = log_file(name);
+    if let Some(parent) = log_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    }
+    let log = std::fs::File::create(&log_path).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    let log_err = log.try_clone().map_err(|e| RuntimeError::Other(e.to_string()))?;
+    let mut command = std::process::Command::new(program);
+    command.args(args).stdin(std::process::Stdio::null()).stdout(log).stderr(log_err);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    if let Some(dir) = program.parent() {
+        command.current_dir(dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: no console, and Ctrl+C in a terminal does not reach it.
+        command.creation_flags(0x0800_0000 | 0x0000_0200);
+    }
+    let child = command.spawn().map_err(|e| RuntimeError::Spawn(name.into(), e.to_string()))?;
+    let pid = child.id();
+    let pid_path = pid_file(name);
+    if let Some(parent) = pid_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    }
+    std::fs::write(&pid_path, pid.to_string()).map_err(|e| RuntimeError::Other(e.to_string()))?;
+    // The child is deliberately not waited on: it outlives this process.
+    drop(child);
+    Ok(pid)
+}
+
+async fn wait_ready(name: &str, url: &str, seconds: u64) -> Result<()> {
+    let client = crate::providers::http_client();
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    while std::time::Instant::now() < deadline {
+        if let Ok(response) = client.get(url).timeout(Duration::from_secs(2)).send().await {
+            if response.status().is_success() {
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Err(RuntimeError::NotReady(name.into(), url.into(), seconds, log_file(name).display().to_string()))
+}
+
+async fn reachable(url: &str) -> bool {
+    let client = crate::providers::http_client();
+    matches!(client.get(url).timeout(Duration::from_secs(2)).send().await, Ok(r) if r.status().is_success())
+}
+
+/// `http://127.0.0.1:11434` -> `127.0.0.1:11434`.
+fn host_port(url: &str) -> String {
+    url.trim_end_matches('/').split("://").last().unwrap_or(url).to_string()
+}
+
+/// Starts Ollama for `base_url` unless something already answers there. Returns the PID when
+/// this call started it.
+pub async fn start_ollama(base_url: &str, options: &OllamaRuntime) -> Result<Option<u32>> {
+    let health = format!("{}/api/version", base_url.trim_end_matches('/'));
+    if reachable(&health).await {
+        return Ok(None);
+    }
+    let binary = ollama_binary().ok_or_else(|| {
+        RuntimeError::NotInstalled("ollama".into(), tools_dir().join("ollama").display().to_string())
+    })?;
+    let mut env: Vec<(String, String)> = vec![
+        ("OLLAMA_HOST".into(), host_port(base_url)),
+        // One model at a time on a 16 GB card, one request at a time.
+        ("OLLAMA_MAX_LOADED_MODELS".into(), "1".into()),
+        ("OLLAMA_NUM_PARALLEL".into(), "1".into()),
+        ("OLLAMA_FLASH_ATTENTION".into(), "1".into()),
+        // Local only: no cloud models.
+        ("OLLAMA_NO_CLOUD".into(), "1".into()),
+        ("OLLAMA_KEEP_ALIVE".into(), options.keep_alive.clone()),
+    ];
+    if let Some(kind) = options.kv_cache_type.as_ref().filter(|k| !k.is_empty() && *k != "f16") {
+        env.push(("OLLAMA_KV_CACHE_TYPE".into(), kind.clone()));
+    }
+    if let Some(dir) = &options.models_dir {
+        env.push(("OLLAMA_MODELS".into(), dir.display().to_string()));
+    }
+    let pid = spawn_detached("ollama", &binary, &["serve".to_string()], &env)?;
+    wait_ready("ollama", &health, 30).await?;
+    Ok(Some(pid))
+}
+
+/// The command line for a llama-server launch (also shown to the person, so nothing is hidden).
+pub fn llama_server_args(spec: &LlamaServerSpec, port: u16) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-m".into(),
+        spec.model_path.display().to_string(),
+        "--alias".into(),
+        spec.alias.clone(),
+        "--host".into(),
+        "127.0.0.1".into(),
+        // llama-server's default port has changed between releases; never rely on it.
+        "--port".into(),
+        port.to_string(),
+        "-c".into(),
+        spec.ctx.to_string(),
+        "-ngl".into(),
+        spec.gpu_layers.map(|n| n.to_string()).unwrap_or_else(|| "999".into()),
+        "-fa".into(),
+        "on".into(),
+        "-np".into(),
+        "1".into(),
+        "--jinja".into(),
+    ];
+    if spec.cpu_moe {
+        args.push("--cpu-moe".into());
+    } else if let Some(n) = spec.n_cpu_moe {
+        args.push("--n-cpu-moe".into());
+        args.push(n.to_string());
+    }
+    if let Some(kind) = spec.kv_cache_type.as_ref().filter(|k| !k.is_empty() && *k != "f16") {
+        args.extend(["-ctk".into(), kind.clone(), "-ctv".into(), kind.clone()]);
+    }
+    if let Some(mmproj) = &spec.mmproj {
+        args.extend(["--mmproj".into(), mmproj.display().to_string()]);
+    }
+    args.extend(spec.extra_args.iter().cloned());
+    args
+}
+
+/// Starts llama-server with one model. Any llama-server Hearth started earlier is stopped first
+/// (one model at a time). Loading a large model can take minutes.
+pub async fn start_llama_server(base_url: &str, spec: &LlamaServerSpec) -> Result<u32> {
+    let binary = llama_binary("llama-server").ok_or_else(|| {
+        RuntimeError::NotInstalled("llama-server".into(), tools_dir().join("llama.cpp").display().to_string())
+    })?;
+    if !spec.model_path.is_file() {
+        return Err(RuntimeError::Other(format!("model file {} does not exist", spec.model_path.display())));
+    }
+    stop("llamacpp", "llama-server");
+    let port: u16 = host_port(base_url).rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(8181);
+    let args = llama_server_args(spec, port);
+    let pid = spawn_detached("llamacpp", &binary, &args, &[])?;
+    wait_ready("llamacpp", &format!("{}/health", base_url.trim_end_matches('/')), 600).await?;
+    Ok(pid)
+}
+
+/// Stops the process Hearth started under `name`, and its children. Returns whether anything was stopped.
+pub fn stop(name: &str, program: &str) -> bool {
+    let Some(pid) = managed_pid(name, program) else {
+        let _ = std::fs::remove_file(pid_file(name));
+        return false;
+    };
+    let system = refreshed();
+    // Children first (Ollama starts one runner process per loaded model).
+    let mut family = vec![pid];
+    let mut index = 0;
+    while index < family.len() {
+        let parent = Pid::from_u32(family[index]);
+        for (child, process) in system.processes() {
+            if process.parent() == Some(parent) && !family.contains(&child.as_u32()) {
+                family.push(child.as_u32());
+            }
+        }
+        index += 1;
+    }
+    let mut stopped = false;
+    for member in family.iter().rev() {
+        if let Some(process) = system.process(Pid::from_u32(*member)) {
+            stopped |= process.kill();
+        }
+    }
+    let _ = std::fs::remove_file(pid_file(name));
+    stopped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn llama_server_arguments() {
+        let spec = LlamaServerSpec {
+            model_path: PathBuf::from("m.gguf"),
+            alias: "big".into(),
+            ctx: 32768,
+            n_cpu_moe: Some(20),
+            kv_cache_type: Some("q8_0".into()),
+            ..Default::default()
+        };
+        let args = llama_server_args(&spec, 8181).join(" ");
+        assert!(
+            args.contains("-m m.gguf --alias big --host 127.0.0.1 --port 8181 -c 32768 -ngl 999"),
+            "{args}"
+        );
+        assert!(
+            args.contains("--n-cpu-moe 20")
+                && args.contains("-ctk q8_0 -ctv q8_0")
+                && !args.contains("--cpu-moe")
+        );
+        let all =
+            llama_server_args(&LlamaServerSpec { cpu_moe: true, n_cpu_moe: Some(5), ..spec }, 1).join(" ");
+        assert!(all.contains("--cpu-moe") && !all.contains("--n-cpu-moe"));
+    }
+
+    #[test]
+    fn host_and_port_are_taken_from_the_url() {
+        assert_eq!(host_port("http://127.0.0.1:11434/"), "127.0.0.1:11434");
+        assert_eq!(host_port("127.0.0.1:8181"), "127.0.0.1:8181");
+    }
+
+    #[test]
+    fn nothing_is_stopped_without_a_pid_file() {
+        assert!(!stop("hearth-test-nonexistent", "definitely-not-a-program"));
+        assert!(managed_pid("hearth-test-nonexistent", "x").is_none());
+    }
+}

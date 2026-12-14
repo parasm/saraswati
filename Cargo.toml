@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hearth-core", "crates/hearth-server", "crates/hearth-cli"]
+members = ["crates/hearth-core", "crates/hearth-server", "crates/hearth-cli", "crates/hearth-mcp-test", "bridges/sauron"]
 
 [workspace.package]
 version = "0.1.0"
