@@ -26,8 +26,8 @@ The phases from `BRIEF.md` section 6 as checkboxes. Tick a box only when its evi
 - [x] Context length chosen per model (KV cache q8_0 comparison: see BENCHMARKS.md)
 - [x] llama.cpp CUDA build: `llama-server`, `llama-quantize`, HF-to-GGUF converter
 - [x] Pull the planned models
-- [ ] Benchmark each model; results in SQLite and `docs/BENCHMARKS.md`
-- [ ] Done when: `BENCHMARKS.md` has measured numbers for every model and a default per role
+- [x] Benchmark each model; results in SQLite and `docs/BENCHMARKS.md`
+- [x] Done when: `BENCHMARKS.md` has measured numbers for every model and a default per role
 
 ## Phase 4: core, server and CLI
 - [x] `saraswati doctor | probe | models (list|recommend|pull|rm|import|bench) | chat | serve`

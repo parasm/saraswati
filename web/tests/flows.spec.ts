@@ -230,10 +230,13 @@ test.describe('Saraswati everyday flows', () => {
     await page.getByTestId('preset-option').filter({ hasText: 'Concise' }).click();
     await expect(page.getByTestId('preset-picker')).toContainText('Concise');
 
+    const defaults = (await backend.api<{ default_sets: string }>('/tools')).default_sets.split(',');
+    expect(defaults).toContain('system');
+    const left = String(defaults.length - 1);
     await page.getByTestId('tools-picker').click();
     await page.getByTestId('toolset-system').click();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('tools-picker')).toContainText('1');
+    await expect(page.getByTestId('tools-picker')).toContainText(left);
 
     await expect(page.getByTestId('attach-image')).toBeVisible();
     await page.getByTestId('attach-input').setInputFiles({ name: 'swatch.png', mimeType: 'image/png', buffer: PNG });
@@ -245,14 +248,14 @@ test.describe('Saraswati everyday flows', () => {
     const list = await backend.api<{ conversations: { id: string; system_prompt: string | null; tool_set: string | null }[] }>('/conversations');
     const stored = list.conversations[0]!;
     expect(stored.system_prompt).toContain('Answer briefly');
-    expect(stored.tool_set).toBe('files');
+    expect(stored.tool_set?.split(',').sort()).toEqual(defaults.filter((s) => s !== 'system').sort());
     const detail = await backend.api<{ messages: { role: string; images: string[] | null }[] }>(`/conversations/${stored.id}`);
     expect(detail.messages.find((m) => m.role === 'user')?.images).toHaveLength(1);
 
     // After a reload the same choices are shown.
     await page.reload();
     await expect(page.getByTestId('preset-picker')).toContainText('Concise');
-    await expect(page.getByTestId('tools-picker')).toContainText('1');
+    await expect(page.getByTestId('tools-picker')).toContainText(left);
     await expect(page.getByTestId('user-message').locator('img')).toBeVisible();
   });
 
@@ -324,7 +327,11 @@ test.describe('Saraswati everyday flows', () => {
     await expect(page.locator('[data-testid="tool-card"][data-tool="list_dir"]').first()).toHaveAttribute('data-state', 'done');
 
     await page.getByTestId('nav-tools').click();
-    await expect(page.getByTestId('tool-row')).toHaveCount(8);
+    const listed = (await backend.api<{ tools: { name: string }[] }>('/tools')).tools;
+    await expect(page.getByTestId('tool-row')).toHaveCount(listed.length);
+    for (const name of ['read_file', 'write_file', 'run_command', 'system_status']) {
+      await expect(page.locator(`[data-testid="tool-row"][data-tool="${name}"]`)).toBeVisible();
+    }
     await expect(page.getByTestId('never-list')).toContainText('Credentials and secrets');
 
     // "Always allow" on a tool that permits it is saved by the server.
@@ -789,8 +796,8 @@ test.describe('Saraswati without a model', () => {
   });
 
   test('a waiting Sauron action offers "Always allow this action", with a countdown', async ({ page, backend }) => {
-    // No Sauron bridge is connected in the test data, so the server's answers for one
-    // conversation are written here in the shapes the server uses.
+    // A real Sauron call would act on the owner's desktop, so the server's answers for one
+    // conversation are written here in the shapes the server uses, and the answer is caught.
     const id = 'mock-sauron-conversation';
     const call = { id: 'call_mock_1', name: 'sauron__run_action', arguments: { id: 'sauron:reload' } };
     const now = Date.now();
@@ -833,13 +840,17 @@ test.describe('Saraswati without a model', () => {
     });
     await page.route('**/api/tools', async (route) => {
       const response = await route.fetch();
-      const body = (await response.json()) as { tools: object[]; sets: string[] };
-      body.tools.push({
+      const body = (await response.json()) as { tools: { name: string }[]; sets: string[] };
+      const row = {
         name: 'sauron__run_action', description: 'Run one Sauron action by its id.', parameters: { type: 'object' },
         set: 'mcp:sauron', tier: 'ask', source: 'sauron', always_allow: false, always_allow_eligible: true,
         always_allow_actions: ['sauron:reload'],
-      });
-      body.sets.push('mcp:sauron');
+      };
+      // With the Sauron bridge connected the tool is already listed: give that row the mark.
+      const at = body.tools.findIndex((t) => t.name === row.name);
+      if (at === -1) body.tools.push(row);
+      else body.tools[at] = { ...body.tools[at], ...row };
+      if (!body.sets.includes('mcp:sauron')) body.sets.push('mcp:sauron');
       await route.fulfill({ response, json: body });
     });
 
@@ -861,6 +872,74 @@ test.describe('Saraswati without a model', () => {
     await expect(row.getByTestId('always-allow-actions')).toContainText('sauron:reload');
     await row.getByRole('button', { name: 'Stop always allowing sauron:reload' }).click();
     await expect.poll(() => marks).toEqual([{ tool: 'sauron__run_action:sauron:reload', allow: false }]);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('a launch_app request shows the application and address plainly, and is denied', async ({ page, backend }) => {
+    // Allowing a real launch_app call would start a program on the owner's desktop, so this
+    // request exists only in the answers written here, and the reply to it is caught.
+    const id = 'mock-launch-conversation';
+    const call = { id: 'call_mock_app', name: 'launch_app', arguments: { app: 'Firefox', url: 'https://example.org/' } };
+    const now = Date.now();
+    const pending = {
+      call_id: call.id, conversation_id: id, tool: call.name, arguments: call.arguments,
+      reason: 'starts an application', requested_at: now, expires_at: now + 80_000,
+    };
+    const message = (seq: number, role: string, extra: object) => ({
+      id: `a${seq}`, conversation_id: id, seq, role, content: '', thinking: null, tool_calls: null, tool_call_id: null,
+      tool_name: null, images: null, model: null, stats: null, created_at: now, ...extra,
+    });
+    await page.route(`**/api/conversations/${id}`, (route) =>
+      route.fulfill({
+        json: {
+          conversation: { id, title: 'Open the browser', model: null, system_prompt: null, tool_set: 'files,system,apps', created_at: now, updated_at: now },
+          messages: [
+            message(1, 'user', { content: 'Open Firefox at example.org.' }),
+            message(2, 'assistant', { tool_calls: [call], model: 'qwen3.5:4b-q4_K_M' }),
+          ],
+          running: true,
+          pending_approvals: [pending],
+        },
+      }),
+    );
+    await page.route('**/api/approvals', (route) => route.fulfill({ json: { pending: [pending] } }));
+    const answers: unknown[] = [];
+    await page.route(`**/api/approvals/${call.id}`, async (route) => {
+      answers.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    });
+
+    await openApp(page, backend);
+    // A new chat offers the app example only while the "apps" tools are on for it.
+    const tools = await backend.api<{ sets: string[]; default_sets: string }>('/tools');
+    const examples = page.getByTestId('example-prompt');
+    if (tools.default_sets.split(',').includes('apps')) {
+      await expect(examples.filter({ hasText: 'Open Firefox at example.org' })).toBeVisible();
+      await page.getByTestId('tools-picker').click();
+      await page.getByTestId('toolset-apps').click();
+      await page.keyboard.press('Escape');
+      await expect(examples.filter({ hasText: 'Open Firefox at example.org' })).toHaveCount(0);
+      await expect(examples).toHaveCount(4);
+    } else {
+      await expect(examples.filter({ hasText: 'Open Firefox' })).toHaveCount(0);
+    }
+
+    await page.goto(`${backend.origin}/#/chat/${id}`);
+    const card = page.locator('[data-testid="tool-card"][data-tool="launch_app"]');
+    await expect(card).toHaveAttribute('data-state', 'waiting');
+    await expect(card.getByTestId('tool-launch-app')).toHaveText('Firefox');
+    await expect(card.getByTestId('tool-launch-target')).toHaveText('Address https://example.org/');
+    // The name is the largest text on the card, and the address has a line to itself.
+    const size = (testId: string) => card.getByTestId(testId).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(await size('tool-launch-app')).toBeGreaterThan(await size('tool-launch-target'));
+    const app = (await card.getByTestId('tool-launch-app').boundingBox())!;
+    const target = (await card.getByTestId('tool-launch-target').boundingBox())!;
+    expect(target.y).toBeGreaterThanOrEqual(app.y + app.height - 1);
+    await expect(card.getByTestId('tool-arguments')).toContainText('"app": "Firefox"');
+    await expect(card.getByTestId('tool-always')).toHaveText('Always allow this app');
+
+    await card.getByTestId('tool-deny').click();
+    await expect.poll(() => answers).toEqual([{ allow: false, always: false }]);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 

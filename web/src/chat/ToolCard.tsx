@@ -74,8 +74,15 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
   const showBody = waiting || open;
   const result = (tool.content ?? '').trimEnd();
   const secondsLeft = useSecondsLeft(tool.expiresAt, waiting);
-  // For a Sauron action the server keeps "always" to that one action, not the whole tool.
-  const oneAction = tool.name === 'sauron__run_action';
+  // For a Sauron action the server keeps "always" to that one action, and for launch_app to that
+  // one application (and address, when there is one), not to the whole tool.
+  const alwaysLabel =
+    tool.name === 'sauron__run_action'
+      ? 'Always allow this action'
+      : tool.name === 'launch_app'
+        ? 'Always allow this app'
+        : `Always allow ${tool.name}`;
+  const launch = tool.name === 'launch_app' ? launchDetails(tool.arguments) : null;
 
   const answer = (allow: boolean, always: boolean) => void answerApproval(conversationId, tool.id, allow, always);
 
@@ -129,9 +136,27 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
               happens until you answer.
             </p>
           )}
+          {launch && (
+            <div className="toolcard-launch" data-testid="tool-launch">
+              <span className="toolcard-launch-app" data-testid="tool-launch-app">
+                {launch.app}
+              </span>
+              {launch.url && (
+                <span className="toolcard-launch-target break" data-testid="tool-launch-target">
+                  <span className="muted">Address</span> <span className="mono">{launch.url}</span>
+                </span>
+              )}
+              {launch.file && (
+                <span className="toolcard-launch-target break" data-testid="tool-launch-target">
+                  <span className="muted">File</span> <span className="mono">{launch.file}</span>
+                </span>
+              )}
+              {!launch.url && !launch.file && <span className="muted">Opens the application with nothing else.</span>}
+            </div>
+          )}
           <div className="toolcard-section">
             <div className="toolcard-label">
-              <IconTools small /> Arguments
+              <IconTools small /> {launch ? 'Exact arguments' : 'Arguments'}
             </div>
             {hasArguments ? (
               <pre className="toolcard-pre" data-testid="tool-arguments">
@@ -206,9 +231,9 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
                     disabled={tool.answering}
                     onClick={() => answer(true, true)}
                     data-testid="tool-always"
-                    title={oneAction ? 'Allow now, and stop asking for this one action' : `Allow now, and stop asking for ${tool.name}`}
+                    title={`Allow now, and stop asking: ${alwaysLabel.toLowerCase()}`}
                   >
-                    {oneAction ? 'Always allow this action' : `Always allow ${tool.name}`}
+                    {alwaysLabel}
                   </button>
                 ) : (
                   <span className="hint" data-testid="tool-always-unavailable">
@@ -233,6 +258,15 @@ export function ToolCard({ tool, conversationId }: { tool: ToolView; conversatio
       )}
     </div>
   );
+}
+
+/** What a launch_app call would open, pulled out of its arguments for reading at a glance. */
+function launchDetails(value: unknown): { app: string; url: string | null; file: string | null } | null {
+  if (!value || typeof value !== 'object') return null;
+  const args = value as Record<string, unknown>;
+  if (typeof args['app'] !== 'string' || !args['app'].trim()) return null;
+  const text = (key: string) => (typeof args[key] === 'string' && (args[key] as string).trim() ? (args[key] as string) : null);
+  return { app: args['app'], url: text('url'), file: text('file') };
 }
 
 function summarizeArguments(value: unknown): string {

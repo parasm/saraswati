@@ -346,6 +346,8 @@ const SET_NOTES: Record<string, string> = {
   shell: 'Start one program from your allowed list, with plain arguments, in the workspace (asks first).',
   web: 'Fetch public web pages and open links or apps (asks first).',
   system: 'Report GPU memory, RAM and loaded models.',
+  apps: 'List installed applications; start one, with an address or a file if asked (asks first).',
+  'mcp:sauron': 'The Sauron launcher: search it and run its actions (each asks first).',
 };
 
 let toolsCache: ToolsResponse | null = null;
@@ -362,7 +364,7 @@ export function parseSets(value: string | null | undefined, fallback: string): s
 }
 
 /** Loads the tool list (again each time a menu opens, so new MCP tools show up). */
-function useToolSets(value: string | null, refresh: boolean) {
+export function useToolSets(value: string | null, refresh: boolean) {
   const [data, setData] = useState<ToolsResponse | null>(toolsCache);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {

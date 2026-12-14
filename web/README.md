@@ -50,10 +50,16 @@ is read when the server starts, so restart the server after the first build.
 ### Tests
 
 The tests drive headless Chromium against the real server and a real, small model. They start
-their own server from `target/ui-test/saraswati.exe` on a free port with a temporary data folder
+their own server from the test copy of the binary (`target/ui-test/v4/saraswati.exe`) on a free port with a temporary data folder
 and a temporary sandbox folder for tool calls, and stop it afterwards. Nothing in your own data
 folder is read or written. They need Ollama running with `qwen3.5:4b-q4_K_M` and
 `qwen3.5:9b-q4_K_M` installed; they never pull or remove a model.
+
+Two kinds of tool call would act on the owner's real desktop: `launch_app` (starts a program)
+and the Sauron launcher's actions. No test allows one. The cards for them are checked against
+answers written in the test, and `tests/fixtures.ts` puts a guard on every page that stops an
+"allow" for anything other than a file write in the sandbox (or Sauron's `sauron:reload`) before
+it reaches the server, and fails the test.
 
 The one browser the tests need is installed with `npx playwright install chromium --only-shell`.
 

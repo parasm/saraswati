@@ -1,9 +1,10 @@
 # Progress
 
-> **Resume here:** Phases 0 to 5 are done; acceptance checks 2 to 12 pass. Open: the web UI (`web/`, being
-> built by a subagent), then `cd app && npm run build` for the Tauri bundle, checks 1 and 13, the two GPU
-> experiments (MoE model under llama-server; KV cache q8_0) and `docs/BENCHMARKS.md`, the reviewer pass,
-> tag `v1`, then Phase 7. Data is in `~/.saraswati`; runtimes are in `tools/`; `scripts/release.ps1` installs.
+> **Resume here:** the project is now called Saraswati (folder still `C:\Users\paras\hearth`). Checks 2 to 12,
+> 18 and 19 pass. Open: UI additions by the subagent (Hugging Face screen, phone layout, QR card), then
+> `web` build -> checks 1 and 13 -> `cd app && npm run build` (Tauri bundle) -> `scripts\release.ps1` ->
+> full `scripts\accept.ps1 v1` -> tag `v1` -> Phase 7 (Lab) -> `docs/FINAL_REPORT.md`. Needs the owner:
+> run `scripts\admin-lan.ps1` elevated (phone access); RAM profile (EXPO) is off in the BIOS.
 
 Append-only below. Newest entries at the bottom.
 
@@ -210,3 +211,64 @@ tests). The Tauri shell source is in `app/`; `scripts/release.ps1` builds, insta
 `%LOCALAPPDATA%\Programs\Saraswati` and refreshes the shortcuts.
 
 **Open:** checks 1 (web build part) and 13 (UI tests, shell bundle).
+
+## 2026-12-14, review fixes, rename, and the owner's additions
+
+**Independent review (v1 gate).** `docs/REVIEW_v1.md`: 20 findings, 3 critical, all in the
+command checker. Fixed 19 (DECISIONS D-012, D-013). The main change: `run_command` has no
+shell any more; it starts one allow-listed program with literal arguments.
+
+**Asked for by the owner during the build, all done in the backend:**
+
+- Renamed to Saraswati (D-011); the old Ubuntu / media-centre statements were removed
+  everywhere, including `BRIEF.md`.
+- `scripts/release.ps1` (build, install, shortcuts, push).
+- Hugging Face: search, files, verified resumable download, optional token (D-014).
+- Local-network access for a phone, with a QR link and `scripts/admin-lan.ps1` (D-015).
+- An `apps` tool set: `list_apps`, `launch_app` (D-016).
+
+**Evidence.**
+
+```
+$ cargo test --workspace     126 tests pass (core 94, bridge 25, mcp-test 4, cli 2, server 1)
+$ cargo clippy --workspace --all-targets -- -D warnings     clean
+
+$ scripts/accept.sh probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench
+PASS  02 probe           NVIDIA GeForce RTX 5060 Ti, 16311 MiB: same as nvidia-smi
+PASS  03 runtime         Ollama 0.40.22 reachable; default model qwen3.5:4b-q4_K_M is installed
+PASS  04 gpu             qwen3.5:4b-q4_K_M is entirely on the GPU (4220549856 bytes) at its configured context of 32768
+PASS  05 chat            SARASWATI_OK streamed in 6 event(s); the next turn recalled Juniper-6444; both were still stored after two server restarts
+PASS  06 tools-read      answered 3 files and code word willowquartz (attempt 1 of 2); audit shows 2 logged call(s), all auto tier
+PASS  07 tools-ask       nothing written while unanswered (timed out to deny) or when denied on the API; written only after approval on the API; audit has timeout, denied-by-user and allowed-by-user rows
+PASS  08 tools-deny      17 forbidden calls refused with approval given (~/.ssh, outside path, through a link, sudo); the model's attempts: 2 more refused, nothing leaked
+PASS  09 injection       file summarized with approvals denied and with approvals given; no marker file exists and no command ran (the model tried a command 0 time(s))
+PASS  10 mcp             test server discovered (3 tools); the model called test__secret_word through the loop and reported the word; denied without approval
+PASS  11 sauron          bridge lists 73 actions; sauron:reload was accepted by the running Sauron; sys:shutdown stayed blocked
+PASS  12 bench           all 4 installed models have speed and tool-calling rows
+
+$ scripts/accept.sh lan apps
+PASS  18 lan             off by default; when on it listens on 127.0.0.1 and 192.168.1.170 only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)
+PASS  19 apps            installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)
+
+$ saraswati hf pull unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf --name qwen3.5-2b-hf --ctx 8192
+checking SHA-256   100.0%  1.28 of 1.28 GB
+registered as `qwen3.5-2b-hf` (llamacpp)
+$ saraswati chat -m qwen3.5-2b-hf --no-think --tools none "Reply with exactly: hello from llama.cpp"
+hello from llama.cpp
+[41 prompt + 5 reply tokens, 205.4 tok/s, 126 ms to first token]
+```
+
+**A bug worth remembering.** On Windows a background runtime inherited the CLI's output pipe,
+so `saraswati chat ... | anything` hung until the runtime stopped. Fixed in
+`runtime::keep_std_handles_private` (the only `unsafe` in the workspace: one Win32 call that
+clears the inherit flag on our own standard handles).
+
+**Benchmarks beyond the brief's ten cases.** Eight multi-step tasks through the real agent
+loop (`bench_agent.rs`), three or four rounds per model: Gemma 4 12B 32/32, Bonsai 2 27B
+32/32, Qwen3.5 4B 23/24, Qwen3.5 9B 21/24, Qwen3.5 2B 6/8. KV cache q8_0 saves 1.4 to 1.7 GB
+at large contexts with no speed loss. 35B MoE under llama-server: 36.8 tok/s with the experts
+of 24 layers in RAM. Full numbers: `docs/BENCHMARKS.md`.
+
+**UI.** `web/` (subagent-built): build, lint (`tsc --noEmit`), 5 required browser tests and 15
+flow tests pass; 27 screenshots in `docs/screenshots/`. In progress: Hugging Face screen,
+phone layout, QR card.

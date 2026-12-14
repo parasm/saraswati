@@ -1350,3 +1350,27 @@
   color: var(--accent-text);
   animation: pop var(--fast) var(--ease);
 }
+
+/* launch_app: the application's name first, what it would open on a line of its own. */
+.toolcard-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg);
+}
+
+.toolcard-launch-app {
+  font-family: var(--font-display);
+  font-size: var(--t-title);
+  font-weight: 500;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.toolcard-launch-target {
+  font-size: var(--t-ui);
+  line-height: 1.5;
+}

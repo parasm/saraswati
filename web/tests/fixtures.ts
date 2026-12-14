@@ -4,7 +4,7 @@ import path from 'node:path';
 import { startBackend, type Backend } from './backend';
 
 /** One backend per worker. A failed test restarts the worker, so its retry gets a fresh server. */
-export const test = base.extend<object, { backend: Backend; lanBackend: Backend }>({
+export const test = base.extend<{ page: Page }, { backend: Backend; lanBackend: Backend }>({
   backend: [
     async ({}, use) => {
       const backend = await startBackend();
@@ -13,6 +13,32 @@ export const test = base.extend<object, { backend: Backend; lanBackend: Backend 
     },
     { scope: 'worker', timeout: 120_000 },
   ],
+  // Whatever a test does, the page may only say "allow" to a file write in the sandbox or to
+  // Sauron's reload. Starting a program or any other Sauron action would act on the owner's real
+  // desktop, so such an answer is stopped before it reaches the server and fails the test.
+  page: async ({ page }, use) => {
+    const stopped: string[] = [];
+    await page.route('**/api/approvals/*', async (route) => {
+      const request = route.request();
+      const answer = request.method() === 'POST' ? (request.postDataJSON() as { allow?: boolean } | null) : null;
+      if (!answer?.allow) return route.continue();
+      const callId = decodeURIComponent(new URL(request.url()).pathname.split('/').pop() ?? '');
+      const listing = await page.request.get(new URL('/api/approvals', request.url()).toString(), {
+        headers: { Authorization: request.headers()['authorization'] ?? '' },
+      });
+      const pending = listing.ok()
+        ? ((await listing.json()) as { pending: { call_id: string; tool: string; arguments: { id?: string } | null }[] }).pending
+        : [];
+      const asked = pending.find((p) => p.call_id === callId);
+      const harmless =
+        !asked || asked.tool === 'write_file' || (asked.tool === 'sauron__run_action' && asked.arguments?.id === 'sauron:reload');
+      if (harmless) return route.continue();
+      stopped.push(`${asked.tool} ${JSON.stringify(asked.arguments)}`);
+      return route.abort();
+    });
+    await use(page);
+    expect(stopped, 'a test tried to allow a tool call that acts on the real desktop').toEqual([]);
+  },
   // A second server started with `--lan`, only for the tests that ask for it.
   lanBackend: [
     async ({}, use) => {

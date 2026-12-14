@@ -8,7 +8,7 @@ import { Banner, Dialog, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } fr
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { AssistantMessage, UserMessage } from './Message';
-import { ModelMenu, ModelPicker, PresetMenu, PresetPicker, ToolSetMenu, ToolSetPicker } from './Pickers';
+import { ModelMenu, ModelPicker, PresetMenu, PresetPicker, ToolSetMenu, ToolSetPicker, useToolSets } from './Pickers';
 import {
   DRAFT_ID,
   changeConversation,
@@ -44,6 +44,12 @@ const EXAMPLES: { title: string; prompt: string }[] = [
     prompt: 'Explain what a KV cache is in a language model and why a longer context needs more memory.',
   },
 ];
+
+/** Offered in place of the script example when the conversation may start applications. */
+const APP_EXAMPLE = {
+  title: 'Open an app',
+  prompt: 'Open Firefox at example.org.',
+};
 
 export function ChatScreen({ id, layout, phone }: { id: string | null; layout: Layout; phone: boolean }) {
   const activeId = id ?? DRAFT_ID;
@@ -84,6 +90,7 @@ export function ChatScreen({ id, layout, phone }: { id: string | null; layout: L
   const modelName = settings?.model ?? models?.default_model ?? null;
   const model = findModel(models, modelName);
   const running = Boolean(conv?.running);
+  const appsOn = useToolSets(settings?.tool_set ?? null, false).isOn('apps');
   const busy = running || Boolean(conv?.remoteRunning);
 
   const change = useCallback(
@@ -299,6 +306,7 @@ export function ChatScreen({ id, layout, phone }: { id: string | null; layout: L
           emptyState={
             <EmptyState
               modelName={modelName}
+              appsOn={appsOn}
               modelsError={modelsError}
               noModels={Boolean(models && models.installed.length === 0)}
               runtimeDown={Boolean(models && !models.runtime_reachable)}
@@ -502,7 +510,14 @@ function Waiting({ model, since, firstStep }: { model: string | null; since: num
 
 // --- empty state ----------------------------------------------------------------------------------
 
-function EmptyState(props: { modelName: string | null; modelsError: string | null; noModels: boolean; runtimeDown: boolean }) {
+function EmptyState(props: {
+  modelName: string | null;
+  /** The "apps" tool set is on for this conversation, so an example may ask to open one. */
+  appsOn: boolean;
+  modelsError: string | null;
+  noModels: boolean;
+  runtimeDown: boolean;
+}) {
   const models = useStore(appStore, (s) => s.models);
   const model = findModel(models, props.modelName);
   return (
@@ -543,7 +558,7 @@ function EmptyState(props: { modelName: string | null; modelsError: string | nul
         </p>
       )}
       <div className="examples">
-        {EXAMPLES.map((example) => (
+        {(props.appsOn ? [...EXAMPLES.slice(0, 2), APP_EXAMPLE, ...EXAMPLES.slice(3)] : EXAMPLES).map((example) => (
           <button
             key={example.title}
             type="button"

@@ -143,7 +143,8 @@ test.describe('Saraswati on a phone', () => {
     const stored = async () =>
       (await backend.api<{ conversation: { system_prompt: string | null; tool_set: string | null } }>(`/conversations/${made.id}`)).conversation;
     await expect.poll(async () => (await stored()).system_prompt ?? '').toContain('Answer briefly');
-    await expect.poll(async () => (await stored()).tool_set).toBe('files');
+    await expect.poll(async () => ((await stored()).tool_set ?? 'system').split(',')).not.toContain('system');
+    expect((await stored()).tool_set?.split(',')).toContain('files');
     await page.getByTestId('options-done').tap();
     await expect(sheet).toBeHidden();
 
@@ -228,7 +229,9 @@ test.describe('Saraswati on a phone', () => {
 
     // The address is shown without the token; the copied link has it.
     const address = page.getByTestId('lan-address');
-    await expect(address).toHaveText(`http://${link.lan_address}:${link.port}/`);
+    await expect(address).toHaveText(link.lan!.split('#')[0]!);
+    // The address shown is the link's own, with the port this server really listens on.
+    expect(new URL(link.lan!).port).toBe(new URL(lanBackend.origin).port);
     expect(await card.textContent()).not.toContain(lanBackend.token);
     await page.getByTestId('lan-copy').tap();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link.lan);

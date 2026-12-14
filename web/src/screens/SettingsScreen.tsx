@@ -194,7 +194,9 @@ function PhoneAccess(props: { server: SettingsResponse['server']; onToggle: (nex
   const enabled = Boolean(server.lan_access);
   const listening = Boolean(link.data ? link.data.lan_listening : server.lan_listening);
   const address = link.data ? link.data.lan_address : (server.lan_address ?? null);
-  const port = link.data?.port ?? server.port;
+  // The address to show is the link without its token. (The `port` field is the saved port,
+  // which is not the one in use when the server was started with `--port`.)
+  const shown = link.data?.lan ? link.data.lan.split('#')[0] : address ? `http://${address}:${link.data?.port ?? server.port}/` : null;
   const reloadLink = link.reload;
 
   useEffect(() => {
@@ -259,7 +261,7 @@ function PhoneAccess(props: { server: SettingsResponse['server']; onToggle: (nex
           <div className="lan-text">
             <span className="label">Scan with the phone's camera, or open this address</span>
             <span className="lan-address" data-testid="lan-address">
-              {address ? `http://${address}:${port}/` : 'unknown'}
+              {shown ?? 'unknown'}
             </span>
             <span className="hint">
               The code and the copied link carry the access token, so anyone who has them can use Saraswati on your
