@@ -56,12 +56,32 @@ export function Composer(props: {
     // Only the conversation switch matters here; text and images are read as they are then.
   }, [props.conversationId]);
 
-  useLayoutEffect(() => {
+  // The box grows with the text. It is measured again when its width changes (a rotated phone,
+  // a new layout or scale), because the same text then wraps differently.
+  const fit = useCallback(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
-  }, [text]);
+  }, []);
+  useLayoutEffect(fit, [text, fit]);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(el);
+    window.addEventListener('saraswati:layout', fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('saraswati:layout', fit);
+    };
+  }, [fit]);
 
   useFocusRequest('composer', () => area.current?.focus());
 

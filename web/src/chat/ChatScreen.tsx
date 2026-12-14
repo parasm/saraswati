@@ -3,12 +3,12 @@ import { appStore, findModel, focusWanted, navigate, refreshModels, requestFocus
 import { describeError } from '../lib/api';
 import { tokens } from '../lib/format';
 import { useStore } from '../lib/store';
-import { IconMenu, IconPlus, LotusMark, Strings } from '../ui/icons';
-import { Banner, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
+import { IconMenu, IconModels, IconPlus, IconSettings, LotusMark, Strings } from '../ui/icons';
+import { Banner, Dialog, ErrorBanner, FitBadge, ModelLabel, Skeleton, toast } from '../ui/primitives';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
 import { AssistantMessage, UserMessage } from './Message';
-import { ModelPicker, PresetPicker, ToolSetPicker } from './Pickers';
+import { ModelMenu, ModelPicker, PresetMenu, PresetPicker, ToolSetMenu, ToolSetPicker } from './Pickers';
 import {
   DRAFT_ID,
   changeConversation,
@@ -45,7 +45,7 @@ const EXAMPLES: { title: string; prompt: string }[] = [
   },
 ];
 
-export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }) {
+export function ChatScreen({ id, layout, phone }: { id: string | null; layout: Layout; phone: boolean }) {
   const activeId = id ?? DRAFT_ID;
   const conv = useStore(chatStore, (s) => s.convs[activeId]) as ConvState | undefined;
   const draft = useStore(chatStore, (s) => s.draft);
@@ -53,6 +53,7 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
   const models = useStore(appStore, (s) => s.models);
   const modelsError = useStore(appStore, (s) => s.modelsError);
   const [drawer, setDrawer] = useState(false);
+  const [options, setOptions] = useState(false);
   const [away, setAway] = useState(false);
   const jump = useRef<(() => void) | null>(null);
   const compact = layout === 'compact';
@@ -135,7 +136,7 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
     models && models.installed.length === 0
       ? 'No model is installed yet. Pull one on the Models screen.'
       : conv?.remoteRunning
-        ? 'A reply is being generated for this conversation'
+        ? 'A reply is being generated'
         : null;
 
   const list = (
@@ -185,7 +186,28 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
               {title || <Skeleton width="12rem" />}
             </h1>
           )}
+          {phone && (
+            <button
+              type="button"
+              className="btn pickbtn options-button"
+              aria-haspopup="dialog"
+              aria-expanded={options}
+              disabled={busy}
+              data-testid="options-button"
+              title="Model, system prompt and tools for this conversation"
+              onClick={() => setOptions(true)}
+            >
+              <IconModels small />
+              <span className="truncate" data-testid="model-current">
+                {modelName ?? (models ? 'No model' : 'Loading models')}
+              </span>
+              <ModelLabel label={model?.label} />
+              <IconSettings small />
+            </button>
+          )}
           <div className="thread-controls">
+            {!phone && (
+              <>
             <ModelPicker
               value={modelName}
               onChange={(name) => change({ model: name })}
@@ -207,18 +229,64 @@ export function ChatScreen({ id, layout }: { id: string | null; layout: Layout }
               modelHasTools={model ? model.tools : true}
               compact={layout !== 'wide'}
             />
+              </>
+            )}
             {compact && (
               <button
                 type="button"
                 className="btn btn-quiet btn-icon"
                 aria-label="New chat"
-                onClick={() => navigate('chat', null)}
+                data-testid="new-chat-compact"
+                onClick={() => {
+                  navigate('chat', null);
+                  requestFocus('composer');
+                }}
               >
                 <IconPlus />
               </button>
             )}
           </div>
         </header>
+
+        {phone && options && (
+          <Dialog
+            title="Conversation options"
+            sheet
+            testId="options-sheet"
+            onClose={() => setOptions(false)}
+            actions={
+              <button type="button" className="btn btn-primary" onClick={() => setOptions(false)} data-testid="options-done">
+                Done
+              </button>
+            }
+          >
+            <div className="options-sheet">
+              <section aria-label="Model">
+                <ModelMenu
+                  value={modelName}
+                  onChange={(name) => change({ model: name })}
+                  think={think}
+                  onThink={(value) => setThink(activeId, value)}
+                  onDone={() => undefined}
+                />
+              </section>
+              <section aria-label="System prompt">
+                <PresetMenu
+                  value={settings?.system_prompt ?? null}
+                  onChange={(prompt) => change({ system_prompt: prompt })}
+                  onDone={() => undefined}
+                />
+              </section>
+              <section aria-label="Tools">
+                <ToolSetMenu
+                  value={settings?.tool_set ?? null}
+                  onChange={(sets) => change({ tool_set: sets })}
+                  modelHasTools={model ? model.tools : true}
+                />
+              </section>
+            </div>
+          </Dialog>
+        )}
 
         <ThreadBody
           key={activeId}

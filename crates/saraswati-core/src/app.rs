@@ -293,9 +293,9 @@ mod tests {
     #[test]
     fn tool_sets_can_be_added_and_removed() {
         let app = Saraswati::with_store(Store::in_memory().unwrap());
-        assert_eq!(app.tools().all().len(), 8);
+        assert_eq!(app.tools().all().len(), 10);
         app.remove_tool_set("web");
-        assert_eq!(app.tools().all().len(), 6);
+        assert_eq!(app.tools().all().len(), 8);
         assert!(app.tools().get("web_fetch").is_none());
     }
 

@@ -8,6 +8,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/chat.css';
 import './styles/screens.css';
+import './styles/phone.css';
 
 // Before the first paint: pick up the token from the address, and apply the remembered look so
 // the page does not flash at the wrong scale.

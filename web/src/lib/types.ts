@@ -299,7 +299,17 @@ export interface OllamaRuntime {
 
 export interface SettingsResponse {
   providers: ProviderConfig[];
-  server: { port: number; remote_access: boolean; tailscale_address: string | null };
+  server: {
+    port: number;
+    remote_access: boolean;
+    tailscale_address: string | null;
+    /** The saved switch for answering on the home network. Absent on older servers. */
+    lan_access?: boolean;
+    /** This computer's address on the home network, if it has one. */
+    lan_address?: string | null;
+    /** True when this running server is really listening on that address. */
+    lan_listening?: boolean;
+  };
   ui: UiSettings;
   presets: Preset[];
   max_steps: number;
@@ -444,4 +454,17 @@ export type HfPullEvent =
 export interface HfTokenStatus {
   set: boolean;
   source: 'environment' | 'file' | null;
+}
+
+/** GET /api/remote/link: how another device on the home network reaches this server. */
+export interface RemoteLink {
+  local: string;
+  /** The full address for other devices, token included; null when not listening. */
+  lan: string | null;
+  /** An SVG document (black on white) of a QR code for `lan`. */
+  lan_qr_svg: string | null;
+  lan_enabled: boolean;
+  lan_listening: boolean;
+  lan_address: string | null;
+  port: number;
 }

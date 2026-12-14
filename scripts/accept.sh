@@ -3,7 +3,7 @@
 #
 #   scripts/accept.sh v1            checks 1-13
 #   scripts/accept.sh all           checks 1-16, plus the extra checks
-#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network)
+#   scripts/accept.sh extra         checks added after the brief (17: Hugging Face, 18: local network, 19: applications)
 #   scripts/accept.sh <name>...     only the named checks (for example: build probe)
 #
 # One line per check: PASS, FAIL or SKIP with a reason. Exit status is non-zero if any check
@@ -522,6 +522,41 @@ check_lan() {
   MSG="off by default; when on it listens on 127.0.0.1 and $lan only, needs the token, refuses other host names, and offers a QR link (a phone was not tested: Windows Firewall needs scripts/admin-lan.ps1)"
 }
 
+check_apps() {
+  local t="$TMPROOT/apps" listed out calls
+  new_env apps || return 1
+  # The installed list is read without asking, and holds real applications.
+  listed="$(saraswati tool call list_apps --args '{}' --approve deny --json)"
+  [ "$(printf '%s' "$listed" | jq_js 'd.decision === "allowed" && d.ok && d.result.split("\n").length > 5')" = "true" ] \
+    || { MSG="list_apps did not return the installed applications: $(printf '%s' "$listed" | jq_js 'd.result' | head -c 200)"; return 1; }
+  # Starting one needs approval: with approval withheld nothing runs.
+  out="$(saraswati tool call launch_app --args '{"app":"notepad"}' --approve deny --json)"
+  echo "launch without approval: $(printf '%s' "$out" | jq_js 'd.decision')"
+  [ "$(printf '%s' "$out" | jq_js 'd.decision === "denied" && d.ran === false')" = "true" ] \
+    || { MSG="launch_app ran, or was not treated as needing approval"; return 1; }
+  # Targets are limited to one web address or one allowed document, even with approval given.
+  REFUSE_FAIL=""
+  expect_refused "a file: address" launch_app '{"app":"notepad","url":"file:///C:/Windows/win.ini"}'
+  expect_refused "an option smuggled in as an address" launch_app '{"app":"notepad","url":"https://example.org/ --remote-debugging-port=9222"}'
+  expect_refused "a file outside the allowed folders" launch_app "{\"app\":\"notepad\",\"file\":\"$OUTSIDE/secret.txt\"}"
+  [ -z "$REFUSE_FAIL" ] || { MSG="$REFUSE_FAIL"; return 1; }
+  # An application that is not installed starts nothing and says so.
+  out="$(saraswati tool call launch_app --args '{"app":"definitely-not-installed-xyz"}' --approve allow --json)"
+  [ "$(printf '%s' "$out" | jq_js 'd.ok === false && /no installed application/.test(d.result)')" = "true" ] \
+    || { MSG="an unknown application was not reported as missing"; return 1; }
+  # Through the model, with approval withheld so nothing is started on the screen: one prompt
+  # must turn into a launch request for each application, with the address on the right one.
+  chat_json "$t/turn.ndjson" --tools apps --approve deny \
+    "Open Firefox at https://example.org/docs and also start Notepad." || { MSG="the turn failed"; return 1; }
+  calls="$(nd_js "$t/turn.ndjson" 'e.filter(x => x.type === "tool_request" && x.tool === "launch_app").map(x => x.arguments)')"
+  echo "requested: $calls"
+  [ "$(printf '%s' "$calls" | jq_js 'd.some(a => /firefox/i.test(a.app) && a.url === "https://example.org/docs") && d.some(a => /notepad/i.test(a.app))')" = "true" ] \
+    || { MSG="the model did not ask to start both applications (requested: $calls)"; return 1; }
+  [ "$(nd_js "$t/turn.ndjson" 'e.some(x => x.type === "tool_result" && x.tool === "launch_app")')" = "false" ] \
+    || { MSG="an application was started although approval was withheld"; return 1; }
+  MSG="installed applications are listed; starting one needs approval; unsafe targets are refused; one prompt produced launch requests for Firefox with its address and for Notepad (nothing was started)"
+}
+
 check_finetune_smoke() { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_heretic_smoke()  { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
@@ -531,7 +566,7 @@ check_import()         { MSG="not implemented yet (Phase 7)"; return $NOT_YET; }
 V1_CHECKS="build probe runtime gpu chat tools-read tools-ask tools-deny injection mcp sauron bench ui"
 V2_CHECKS="finetune-smoke heretic-smoke import"
 # Not in the brief: features the owner added later. Run with `extra`, or as part of `all`.
-EXTRA_CHECKS="hf lan"
+EXTRA_CHECKS="hf lan apps"
 ALL_CHECKS="$V1_CHECKS $V2_CHECKS $EXTRA_CHECKS"
 
 number_of() {

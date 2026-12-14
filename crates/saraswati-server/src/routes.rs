@@ -988,7 +988,7 @@ async fn tools(State(state): State<AppState>) -> ApiResult<Json<Value>> {
             let set = tool.set();
             // The usual tier of the tool; individual calls can still be refused outright.
             let tier = match spec.name.as_str() {
-                "read_file" | "list_dir" | "search_files" | "system_status" => Tier::Auto,
+                "read_file" | "list_dir" | "search_files" | "system_status" | "list_apps" => Tier::Auto,
                 _ => Tier::Ask,
             };
             let source = if set == "mcp:sauron" {

@@ -99,7 +99,7 @@ pub fn default_presets() -> Vec<Preset> {
 
 /// The tool sets a new conversation starts with. Kept short on purpose: small models get worse
 /// as the tool list grows.
-pub const DEFAULT_TOOL_SETS: &str = "files,system";
+pub const DEFAULT_TOOL_SETS: &str = "files,system,apps";
 
 #[derive(Clone)]
 pub struct Settings {

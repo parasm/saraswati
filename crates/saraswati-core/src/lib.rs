@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod app;
+pub mod apps;
 pub mod bench;
 pub mod bench_agent;
 pub mod catalog;

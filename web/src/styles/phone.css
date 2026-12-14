@@ -1,0 +1,562 @@
+/* Phone layout: under about 700 px of width (data-phone on <html>, set in lib/app.ts).
+   The stacked "compact" rules already apply; this file adds what a hand-held touch screen needs:
+   a bottom tab bar, safe-area padding, large touch targets and no hover-only controls. */
+
+#root {
+  /* dvh follows the browser's own bars as they show and hide. */
+  height: 100dvh;
+}
+
+:root[data-phone='true'] #root {
+  /* The visible height, which also ends where an on-screen keyboard begins. */
+  height: var(--app-height, 100dvh);
+}
+
+:root[data-phone='true'] body {
+  /* The app is exactly one screen; nothing may drag the page itself. */
+  position: fixed;
+  inset: 0;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* --- frame: main on top, tabs at the bottom ------------------------------------------------------ */
+
+:root[data-phone='true'] .shell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+:root[data-phone='true'] .main {
+  grid-row: 1;
+  padding-top: env(safe-area-inset-top);
+}
+
+:root[data-phone='true'] .nav {
+  grid-row: 2;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: space-around;
+  gap: 0;
+  padding: 0.1875rem 0.25rem calc(0.1875rem + env(safe-area-inset-bottom));
+  border-right: 0;
+  border-top: 1px solid var(--line);
+  overflow: visible;
+}
+
+:root[data-phone='true'] .brand,
+:root[data-phone='true'] .nav-spacer,
+:root[data-phone='true'] .nav-extra {
+  display: none;
+}
+
+:root[data-phone='true'] .nav-item {
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: max(3.125rem, 48px);
+  padding: 0.25rem 0.125rem;
+}
+
+:root[data-phone='true'] .nav-item > span:not(.nav-badge) {
+  display: block;
+  font-size: max(var(--t-micro), 11px);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+:root[data-phone='true'] .nav-item .icon {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+:root[data-phone='true'] .nav-item[aria-current='page'] {
+  background: transparent;
+  color: var(--accent-text);
+}
+
+:root[data-phone='true'] .nav-item[aria-current='page']::before {
+  left: 30%;
+  right: 30%;
+  top: -0.1875rem;
+  bottom: auto;
+  width: auto;
+  height: 0.1875rem;
+  border-radius: 0 0 0.1875rem 0.1875rem;
+}
+
+:root[data-phone='true'] .nav-badge {
+  top: 0.1875rem;
+  right: calc(50% - 1.5rem);
+}
+
+/* While typing, the keyboard takes half the screen: the tabs step aside. */
+:root[data-phone='true'][data-keyboard='true'] .nav {
+  display: none;
+}
+
+/* --- touch targets -------------------------------------------------------------------------------- */
+
+:root[data-phone='true'] .btn,
+:root[data-phone='true'] .btn-sm {
+  min-height: max(2.5rem, 40px);
+}
+
+:root[data-phone='true'] .btn-sm {
+  padding-inline: 0.75rem;
+  font-size: var(--t-ui);
+}
+
+:root[data-phone='true'] .btn-icon,
+:root[data-phone='true'] .btn-icon.btn-sm {
+  width: max(2.5rem, 40px);
+  padding-inline: 0;
+}
+
+/* 16 px is the size below which iOS zooms the page when a box takes focus. */
+:root[data-phone='true'] .input,
+:root[data-phone='true'] .select,
+:root[data-phone='true'] .textarea,
+:root[data-phone='true'] .composer-input {
+  font-size: max(1rem, 16px);
+}
+
+:root[data-phone='true'] .input,
+:root[data-phone='true'] .select {
+  min-height: max(2.75rem, 44px);
+}
+
+:root[data-phone='true'] .switch {
+  width: 3rem;
+  height: 1.75rem;
+}
+
+:root[data-phone='true'] .switch::after {
+  width: 1.125rem;
+  height: 1.125rem;
+  left: 0.25rem;
+}
+
+:root[data-phone='true'] .switch[aria-checked='true']::after {
+  transform: translateX(1.25rem);
+}
+
+/* A larger area to hit than the switch itself. */
+:root[data-phone='true'] .switch::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+:root[data-phone='true'] .menu-item {
+  min-height: max(2.75rem, 44px);
+}
+
+:root[data-phone='true'] .segmented button {
+  min-height: max(2.5rem, 40px);
+  padding-inline: 0.875rem;
+}
+
+:root[data-phone='true'] .searchbox-clear,
+:root[data-phone='true'] .chip-remove {
+  width: max(2.5rem, 40px);
+  height: max(2.5rem, 40px);
+}
+
+:root[data-phone='true'] .searchbox-clear {
+  right: 0.125rem;
+}
+
+:root[data-phone='true'] .chip-removable {
+  padding-right: 0;
+}
+
+:root[data-phone='true'] kbd {
+  display: none;
+}
+
+:root[data-phone='true'] .codeblock-copy {
+  min-height: max(2.5rem, 40px);
+  padding-inline: 0.875rem;
+}
+
+:root[data-phone='true'] .thinking-head {
+  min-height: max(2.5rem, 40px);
+}
+
+:root[data-phone='true'] .hf-repo-head {
+  min-height: max(3rem, 48px);
+}
+
+:root[data-phone='true'] .linklike {
+  min-height: max(2.5rem, 40px);
+}
+
+/* --- chat ----------------------------------------------------------------------------------------- */
+
+:root[data-phone='true'] .thread-head {
+  gap: 0.25rem;
+  padding: 0.25rem 0.375rem;
+  min-height: max(3rem, 48px);
+}
+
+:root[data-phone='true'] .options-button {
+  flex: 1 1 auto;
+  max-width: none;
+  justify-content: flex-start;
+}
+
+:root[data-phone='true'] .options-button .truncate {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+:root[data-phone='true'] .thread-controls {
+  flex: none;
+}
+
+:root[data-phone='true'] .drawer {
+  width: min(22rem, 90vw);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--surface);
+}
+
+/* Rename and delete are always there: there is no hover on a touch screen. */
+:root[data-phone='true'] .convrow-main {
+  min-height: max(2.875rem, 46px);
+}
+
+:root[data-phone='true'] .convrow-actions {
+  position: static;
+  display: flex;
+  padding-left: 0;
+  background: none;
+}
+
+:root[data-phone='true'] .convlist-new {
+  justify-content: center;
+}
+
+:root[data-phone='true'] .msg-actions {
+  opacity: 1;
+}
+
+:root[data-phone='true'] .msg-user .msg-actions {
+  margin-bottom: 0;
+}
+
+:root[data-phone='true'] .msg-user-bubble {
+  max-width: 92%;
+}
+
+:root[data-phone='true'] .msg-edit {
+  width: min(34rem, 78vw);
+}
+
+:root[data-phone='true'] .msg-foot {
+  align-items: flex-start;
+}
+
+:root[data-phone='true'] .msg-actions-inline {
+  margin-left: 0;
+}
+
+:root[data-phone='true'] .toolcard-head {
+  min-height: max(2.875rem, 46px);
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+
+:root[data-phone='true'] .toolcard-summary {
+  flex-basis: 100%;
+  padding-left: 1.6875rem;
+}
+
+:root[data-phone='true'] .toolcard-waiting .toolcard-summary {
+  display: none;
+}
+
+/* Allow and Deny side by side, each as wide as a thumb; "always" and the countdown below. */
+:root[data-phone='true'] .toolcard-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+}
+
+:root[data-phone='true'] .toolcard-actions .btn {
+  min-height: max(3rem, 48px);
+  font-size: var(--t-body);
+}
+
+:root[data-phone='true'] .toolcard-actions > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+:root[data-phone='true'] .toolcard-countdown {
+  margin-left: 0;
+  text-align: center;
+}
+
+:root[data-phone='true'] .composer {
+  border-radius: var(--r-3);
+}
+
+:root[data-phone='true'] .composer-send,
+:root[data-phone='true'] .composer-row .btn-icon {
+  width: max(2.75rem, 44px);
+  min-height: max(2.75rem, 44px);
+}
+
+:root[data-phone='true'] .composer-input {
+  min-height: max(2.75rem, 44px);
+  padding-block: 0.625rem;
+}
+
+:root[data-phone='true'] .thread-foot {
+  padding-bottom: var(--s-2);
+}
+
+:root[data-phone='true'] .examples {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-phone='true'] .empty-title {
+  font-size: var(--t-title);
+}
+
+/* --- sheets, dialogs, toasts ---------------------------------------------------------------------- */
+
+.scrim-sheet {
+  place-items: end center;
+  padding: 0;
+}
+
+.dialog-sheet {
+  width: 100%;
+  max-width: 40rem;
+  max-height: min(88dvh, calc(var(--app-height, 100dvh) - 2rem));
+  padding: var(--s-4) var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom));
+  border-radius: var(--r-4) var(--r-4) 0 0;
+  border-bottom: 0;
+  animation: sheet var(--slow) var(--ease);
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+}
+
+.dialog-sheet h2 {
+  font-size: var(--t-lead);
+  font-family: var(--font-ui);
+  font-weight: 650;
+  margin-bottom: var(--s-2);
+}
+
+.dialog-sheet .dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * (var(--s-3) + env(safe-area-inset-bottom)));
+  margin: var(--s-3) calc(-1 * var(--s-3)) calc(-1 * (var(--s-3) + env(safe-area-inset-bottom)));
+  padding: var(--s-2) var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.dialog-sheet .dialog-actions .btn {
+  flex: 1 1 auto;
+}
+
+.options-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.options-sheet > section {
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: 0.25rem;
+  background: var(--bg);
+}
+
+.options-sheet .segmented {
+  margin: 0.125rem 0.5625rem 0.4375rem;
+}
+
+:root[data-phone='true'] .dialog:not(.dialog-sheet) {
+  padding: var(--s-4);
+}
+
+:root[data-phone='true'] .dialog-actions .btn {
+  flex: 1 1 auto;
+}
+
+:root[data-phone='true'] .toasts {
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  max-width: none;
+}
+
+:root[data-phone='true'] .popover {
+  max-width: calc(100vw - 1rem);
+}
+
+/* --- the other screens ---------------------------------------------------------------------------- */
+
+:root[data-phone='true'] .screen-inner {
+  padding: var(--s-3) var(--s-3) var(--s-5);
+}
+
+:root[data-phone='true'] .screen-title {
+  font-size: var(--t-title);
+}
+
+:root[data-phone='true'] .screen-lead {
+  font-size: var(--t-ui);
+}
+
+:root[data-phone='true'] .grid-4 {
+  gap: var(--s-2);
+}
+
+:root[data-phone='true'] .tile-value {
+  font-size: 1.5rem;
+}
+
+:root[data-phone='true'] .card-pad,
+:root[data-phone='true'] .model-card,
+:root[data-phone='true'] .rec {
+  padding: var(--s-3);
+}
+
+:root[data-phone='true'] .model-card-actions .btn,
+:root[data-phone='true'] .rec-side .btn {
+  flex: 1 1 auto;
+}
+
+:root[data-phone='true'] .model-remove {
+  margin-left: 0;
+}
+
+:root[data-phone='true'] .hf-file {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+:root[data-phone='true'] .hf-file-action {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+:root[data-phone='true'] .hf-file-action:empty {
+  display: none;
+}
+
+:root[data-phone='true'] .hf-files {
+  padding: var(--s-2);
+}
+
+:root[data-phone='true'] .hf-repo-counts {
+  flex-basis: 100%;
+  padding-left: 1.5rem;
+}
+
+:root[data-phone='true'] .toolrow {
+  padding: 0.625rem var(--s-3);
+}
+
+:root[data-phone='true'] .toolgroup-head {
+  padding-inline: var(--s-3);
+}
+
+:root[data-phone='true'] .audit-bar > * {
+  flex: 1 1 100%;
+}
+
+:root[data-phone='true'] .audit-table {
+  max-height: 70dvh;
+}
+
+:root[data-phone='true'] .setting-row .switch,
+:root[data-phone='true'] .toolrow-switch {
+  align-self: flex-start;
+}
+
+:root[data-phone='true'] .hf-token-form .btn {
+  flex: 1 1 auto;
+}
+
+:root[data-phone='true'] .pathrows li {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+:root[data-phone='true'] .kv {
+  grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
+  gap: 0.375rem var(--s-3);
+}
+
+:root[data-phone='true'] .gate {
+  padding-top: calc(var(--s-4) + env(safe-area-inset-top));
+  place-items: start center;
+}
+
+/* --- phone access card (Settings) ------------------------------------------------------------------ */
+
+.lan {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+/* A QR code needs a white ground and a quiet margin to scan, whatever the theme. */
+.lan-qr {
+  flex: none;
+  width: 11rem;
+  height: 11rem;
+  padding: 0.75rem;
+  border-radius: var(--r-3);
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.lan-qr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.lan-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.lan-address {
+  font-family: var(--font-mono);
+  font-size: var(--t-body);
+  overflow-wrap: anywhere;
+}
+
+/* Any touch screen, phone-sized or not: rename and delete do not wait for a hover. */
+@media (hover: none) {
+  .convrow-actions {
+    position: static;
+    display: flex;
+    padding-left: 0;
+    background: none;
+  }
+}

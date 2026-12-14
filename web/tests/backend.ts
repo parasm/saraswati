@@ -33,6 +33,8 @@ export interface Backend {
   /** Folder tools may write (the workspace). */
   outDir: string;
   api<T>(route: string, init?: { method?: string; body?: unknown }): Promise<T>;
+  /** Runs the command-line program against this backend's data folder (for example `tool call`). */
+  cli(args: string[]): void;
   stop(): Promise<void>;
 }
 
@@ -56,7 +58,12 @@ function run(env: NodeJS.ProcessEnv, args: string[]): void {
   }
 }
 
-export async function startBackend(): Promise<Backend> {
+export interface BackendOptions {
+  /** Start with `--lan`: also listen on this PC's home-network address (tests still use 127.0.0.1). */
+  lan?: boolean;
+}
+
+export async function startBackend(options: BackendOptions = {}): Promise<Backend> {
   if (!fs.existsSync(BINARY)) throw new Error(`The test backend is missing: ${BINARY}`);
   const webDir = path.join(REPO, 'web', 'dist');
   if (!fs.existsSync(path.join(webDir, 'index.html'))) {
@@ -83,7 +90,8 @@ export async function startBackend(): Promise<Backend> {
   run(env, ['config', 'folders', '--read', sandbox, '--write', outDir]);
 
   const port = await freePort();
-  const child: ChildProcess = spawn(BINARY, ['serve', '--port', String(port)], {
+  const serve = ['serve', ...(options.lan ? ['--lan'] : []), '--port', String(port)];
+  const child: ChildProcess = spawn(BINARY, serve, {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -136,5 +144,5 @@ export async function startBackend(): Promise<Backend> {
     }
   };
 
-  return { url, origin, token, sandbox, outDir, api, stop };
+  return { url, origin, token, sandbox, outDir, api, cli: (args) => run(env, args), stop };
 }

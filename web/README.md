@@ -23,8 +23,9 @@ Then, in `web/`:
 | `npm run build` | Type-checks, then writes the production build to `web/dist`. |
 | `npm run lint` | `tsc --noEmit` over `src` and over `tests` (strict, with unused-code checks). There is no ESLint: the TypeScript 7 compiler is the linter, which avoids plugins that embed an older compiler API. |
 | `npm run test:ui` | Builds, then runs the five end-to-end checks in `tests/ui.spec.ts`. |
-| `npm run test:flows` | Builds, then runs the wider checks in `tests/flows.spec.ts`. |
-| `npm run screenshots` | Builds, then saves one PNG per screen to `docs/screenshots/`. |
+| `npm run test:flows` | Builds, then runs the wider checks in `tests/flows.spec.ts` and the phone checks in `tests/phone.spec.ts`. |
+| `npm run test:phone` | Builds, then runs only the phone checks (390x844, touch). |
+| `npm run screenshots` | Builds, then saves one PNG per screen to `docs/screenshots/`, desktop and phone (`phone-*.png`). |
 
 ### Development
 
@@ -60,13 +61,19 @@ The binary path, the environment-variable prefix and the "is serving at" line ar
 at the top of `tests/backend.ts`.
 
 Which tests make a model generate (and so need the GPU to themselves): all of `ui.spec.ts`, the
-chat tests in `flows.spec.ts`, and the first test in `screenshots.spec.ts`. The rest do not, and
-can run while the GPU is busy:
+chat tests in `flows.spec.ts`, the phone test whose name ends in "(needs the model)", the first
+test in `screenshots.spec.ts` and the second in `phone-screenshots.spec.ts`. The rest do not,
+and can run while the GPU is busy:
 
 ```
 npx playwright test --project=flows --grep "Hugging Face|without a model"
+npx playwright test --project=phone --grep-invert "needs the model"
 npx playwright test --project=screenshots --grep "Hugging Face"
+npx playwright test --project=phone-screenshots --grep "QR"
 ```
+
+The phone tests that look at the QR code start a second server with `serve --lan`, which also
+listens on this PC's home-network address; the tests still talk to it over 127.0.0.1.
 
 The Hugging Face tests search and list files on huggingface.co through the server. The one
 download they make is of a file that is already in the download folder
@@ -100,13 +107,18 @@ src/
     HuggingFace.tsx   search, file list, download form and progress (Models screen)
     jobs.ts           downloads and benchmarks; they keep running when the screen is left
   ui/                 icons (hand-drawn SVG), buttons, popover, dialog, toasts, sparkline
-  styles/             tokens.css (colours, type, spacing), base, shell, chat, screens
+  styles/             tokens.css (colours, type, spacing), base, shell, chat, screens,
+                      phone (everything specific to a phone-sized touch screen)
+public/               favicon, web app manifest, home-screen icons (made from app/app-icon.png)
 tests/
   backend.ts          starts and stops the private test server
   ui.spec.ts          the five required checks
   flows.spec.ts       wider checks (token screen, shortcuts, stop, edit, retry, settings,
                       Hugging Face, permissions, ...)
+  phone.spec.ts       the phone layout: tab bar, list panel, options sheet, touch sizes,
+                      send and approve by tap, the QR card
   screenshots.spec.ts the screenshot run (two tests; the second needs no model)
+  phone-screenshots.spec.ts  the phone-sized screenshots
 ```
 
 Things worth knowing:
@@ -116,6 +128,20 @@ Things worth knowing:
   in `rem` in `lib/app.ts` (`useLayout`) and set as `data-layout` on `<html>`: `wide`, `medium`
   (navigation shrinks to icons) and `compact` (the conversation list becomes a drawer and panels
   stack). A 1920 px television at 300% is 40 rem wide and gets `compact`.
+- **Phone.** Under 700 px of width `<html>` gets `data-phone="true"`: the navigation becomes a
+  bottom tab bar, the conversation list a slide-over panel, and the three chat pickers one
+  options sheet (the menus are the same components, shown in a sheet instead of popovers).
+  `styles/phone.css` raises touch targets to 40 px or more (44 px for Allow and Deny), keeps
+  input text at 16 px so iOS does not zoom, and shows the controls that otherwise appear on
+  hover. The app's height follows `visualViewport` (`--app-height`), so the message box stays
+  above the on-screen keyboard, and the tab bar hides while the keyboard is up.
+- **Scale is per device.** The chosen scale is still saved to the server, and a browser that has
+  never chosen one takes the server's. A browser that has chosen keeps its own, and no screen
+  is ever scaled past the point where less than 22 rem of width would remain, so a television's
+  300% cannot make a phone unusable.
+- **Home screen.** `public/manifest.webmanifest` and the apple-touch-icon make "Add to Home
+  Screen" open Saraswati full screen. On iOS an installed web app has its own storage, so it asks
+  for the token once; pasting the whole link from Settings, "Use from your phone", works.
 - **Theme.** Colours are CSS variables in `styles/tokens.css`, one block per theme, switched by
   `data-theme` on `<html>`.
 - **Sizes are decimal gigabytes** (1 GB = 10^9 bytes), because the server's fit reports are

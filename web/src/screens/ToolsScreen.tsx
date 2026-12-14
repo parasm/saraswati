@@ -113,7 +113,7 @@ export function ToolsScreen() {
                           <div className="row-wrap action-marks" data-testid="always-allow-actions">
                             <span className="hint">Always allowed for:</span>
                             {(tool.always_allow_actions ?? []).map((action) => (
-                              <span key={action} className="chip">
+                              <span key={action} className="chip chip-removable">
                                 <span className="mono">{action}</span>
                                 <button
                                   type="button"

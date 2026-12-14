@@ -181,11 +181,11 @@ export function MachineScreen() {
                         <ModelLabel label={findModel(models, model.name)?.label} />
                       </div>
                       <div className="row-wrap muted num">
-                        {model.size_vram_bytes != null ? (
+                        {model.size_vram_bytes ? (
                           <span>{gb(model.size_vram_bytes)} on the GPU</span>
-                        ) : (
-                          model.size_bytes != null && <span>{gb(model.size_bytes)}</span>
-                        )}
+                        ) : model.size_bytes ? (
+                          <span>{gb(model.size_bytes)}</span>
+                        ) : null}
                         {model.gpu_percent != null && <span>{model.gpu_percent}% on GPU</span>}
                         {model.context_length != null && <span>{tokens(model.context_length)} context</span>}
                         <span>{model.provider}</span>

@@ -24,16 +24,41 @@ export interface AppState {
 
 const UI_KEY = 'saraswati.ui';
 
-function storedUi(): UiSettings {
+/** The look as this browser remembers it. `own` is true once it was chosen on this device. */
+interface StoredUi extends UiSettings {
+  own?: boolean;
+}
+
+function readStoredUi(): StoredUi | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null') as Partial<UiSettings> | null;
+    const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null') as Partial<StoredUi> | null;
     if (raw && (raw.theme === 'dark' || raw.theme === 'light') && typeof raw.scale === 'number') {
-      return { theme: raw.theme, scale: clampScale(raw.scale) };
+      return { theme: raw.theme, scale: clampScale(raw.scale), own: raw.own === true };
     }
   } catch {
     // fall through to the defaults
   }
-  return { theme: 'dark', scale: 1 };
+  return null;
+}
+
+function storedUi(): UiSettings {
+  const stored = readStoredUi();
+  return stored ? { theme: stored.theme, scale: stored.scale } : { theme: 'dark', scale: 1 };
+}
+
+/** A scale never leaves less than this many rem of width, so a phone stays usable at any setting. */
+const MIN_WIDTH_REM = 22;
+
+/** The scale actually applied on this screen: the chosen one, limited by the screen's width. */
+export function effectiveScale(scale: number): number {
+  const limit = window.innerWidth / (16 * MIN_WIDTH_REM);
+  return Math.max(0.75, Math.min(scale, limit));
+}
+
+/** Re-applies the scale after the window changed size (rotation, a resized window). */
+function fitScale(): void {
+  const wanted = `${Math.round(effectiveScale(appStore.get().ui.scale) * 100)}%`;
+  if (document.documentElement.style.fontSize !== wanted) document.documentElement.style.fontSize = wanted;
 }
 
 export function clampScale(scale: number): number {
@@ -50,12 +75,12 @@ export const appStore = createStore<AppState>({
 });
 
 /** Applies theme and scale to the document. The scale is the root font size; all sizes are rem. */
-export function applyUi(ui: UiSettings): void {
+export function applyUi(ui: UiSettings, own = readStoredUi()?.own === true): void {
   const root = document.documentElement;
   root.dataset['theme'] = ui.theme;
-  root.style.fontSize = `${Math.round(ui.scale * 100)}%`;
+  root.style.fontSize = `${Math.round(effectiveScale(ui.scale) * 100)}%`;
   try {
-    localStorage.setItem(UI_KEY, JSON.stringify(ui));
+    localStorage.setItem(UI_KEY, JSON.stringify({ ...ui, own }));
   } catch {
     // not remembered on this browser; the server copy still is
   }
@@ -69,15 +94,20 @@ export function setUi(change: Partial<UiSettings>, onError?: (message: string) =
   const ui = { ...appStore.get().ui, ...change };
   ui.scale = clampScale(ui.scale);
   appStore.set((s) => ({ ...s, ui }));
-  applyUi(ui);
+  // Chosen on this device: from now on this browser keeps its own look.
+  applyUi(ui, true);
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     api('/settings', { method: 'PUT', body: { ui } }).catch((error: unknown) => onError?.(describeError(error)));
   }, 350);
 }
 
-/** The server's copy of the look wins over what this browser remembered. */
+/**
+ * A browser that has not chosen a look of its own takes the server's (the most recent choice made
+ * anywhere). One that has keeps it: the right size for a television is wrong for a phone.
+ */
 export async function loadUi(): Promise<void> {
+  if (readStoredUi()?.own) return;
   const settings = await api<SettingsResponse>('/settings');
   const ui: UiSettings = {
     theme: settings.ui.theme === 'light' ? 'light' : 'dark',
@@ -195,31 +225,76 @@ export function useFocusRequest(target: FocusTarget, focus: () => void): void {
 
 export type Layout = 'wide' | 'medium' | 'compact';
 
-function measure(): { layout: Layout; short: boolean } {
+export interface LayoutState {
+  layout: Layout;
+  /** Little height (a television at a large scale, or a phone with its keyboard up). */
+  short: boolean;
+  /** A phone-sized screen: bottom tab bar, slide-over conversation list, one options sheet. */
+  phone: boolean;
+}
+
+/** Under this many CSS pixels of width the phone layout is used, whatever the scale. */
+const PHONE_WIDTH = 700;
+
+function measure(): LayoutState {
   // Media queries ignore the root font size, so the breakpoints are computed here in rem: a
   // 1920 px TV at 300% is only 40 rem wide and must get the compact layout.
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const width = window.innerWidth / rem;
   const height = window.innerHeight / rem;
-  const layout: Layout = width >= 74 ? 'wide' : width >= 50 ? 'medium' : 'compact';
-  return { layout, short: height < 30 };
+  const phone = window.innerWidth < PHONE_WIDTH;
+  // A phone always gets the stacked layout, even at a small scale.
+  const layout: Layout = phone ? 'compact' : width >= 74 ? 'wide' : width >= 50 ? 'medium' : 'compact';
+  return { layout, short: height < 30, phone };
 }
 
-export function useLayout(): { layout: Layout; short: boolean } {
+/** The tallest the visible area has been at each width, to tell when a keyboard has taken some. */
+const tallest = new Map<number, number>();
+
+/**
+ * On a phone the on-screen keyboard covers the bottom of the page without always resizing it.
+ * The visible height is written to `--app-height` so the app ends exactly where the keyboard
+ * begins, and `data-keyboard` lets the tab bar step aside while typing.
+ */
+function trackVisibleHeight(): void {
+  const root = document.documentElement;
+  const view = window.visualViewport;
+  const height = view ? view.height : window.innerHeight;
+  const width = window.innerWidth;
+  const most = Math.max(tallest.get(width) ?? 0, height);
+  tallest.set(width, most);
+  root.style.setProperty('--app-height', `${Math.round(height)}px`);
+  root.dataset['keyboard'] = String(width < PHONE_WIDTH && height < most - 140);
+  // iOS scrolls the page to bring the focused box into view; the app is already sized to fit.
+  if (width < PHONE_WIDTH && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
+}
+
+export function useLayout(): LayoutState {
   const [state, setState] = useState(measure);
   useEffect(() => {
     const update = () => {
+      // The scale may be limited by the width (see effectiveScale), so settle it first.
+      fitScale();
       const next = measure();
-      setState((current) => (current.layout === next.layout && current.short === next.short ? current : next));
-      document.documentElement.dataset['layout'] = next.layout;
-      document.documentElement.dataset['short'] = String(next.short);
+      setState((current) =>
+        current.layout === next.layout && current.short === next.short && current.phone === next.phone ? current : next,
+      );
+      const root = document.documentElement;
+      root.dataset['layout'] = next.layout;
+      root.dataset['short'] = String(next.short);
+      root.dataset['phone'] = String(next.phone);
+      trackVisibleHeight();
     };
     update();
     window.addEventListener('resize', update);
     window.addEventListener('saraswati:layout', update);
+    window.visualViewport?.addEventListener('resize', trackVisibleHeight);
+    window.visualViewport?.addEventListener('scroll', trackVisibleHeight);
     return () => {
       window.removeEventListener('resize', update);
       window.removeEventListener('saraswati:layout', update);
+      window.visualViewport?.removeEventListener('resize', trackVisibleHeight);
+      window.visualViewport?.removeEventListener('scroll', trackVisibleHeight);
     };
   }, []);
   return state;

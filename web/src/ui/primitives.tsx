@@ -103,7 +103,17 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, label = 'Copy', quiet = true }: { text: string; label?: string; quiet?: boolean }) {
+export function CopyButton({
+  text,
+  label = 'Copy',
+  quiet = true,
+  testId,
+}: {
+  text: string;
+  label?: string;
+  quiet?: boolean;
+  testId?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -111,6 +121,7 @@ export function CopyButton({ text, label = 'Copy', quiet = true }: { text: strin
     <button
       type="button"
       className={`btn btn-sm ${quiet ? 'btn-quiet' : ''}`}
+      data-testid={testId}
       onClick={async () => {
         if (await copyText(text)) {
           setCopied(true);
@@ -323,6 +334,8 @@ export function Dialog(props: {
   children: ReactNode;
   actions?: ReactNode;
   wide?: boolean;
+  /** Rise from the bottom edge, full width: the natural place for a thumb on a phone. */
+  sheet?: boolean;
   testId?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -362,14 +375,14 @@ export function Dialog(props: {
 
   return createPortal(
     <div
-      className="scrim"
+      className={`scrim${props.sheet ? ' scrim-sheet' : ''}`}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) props.onClose();
       }}
     >
       <div
         ref={ref}
-        className="dialog"
+        className={`dialog${props.sheet ? ' dialog-sheet' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={props.title}

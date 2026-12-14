@@ -185,7 +185,39 @@ pub fn status(name: &str, program: &str, binary: Option<PathBuf>) -> RuntimeStat
     RuntimeStatus { name: name.into(), pid, managed_running: pid.is_some(), binary, log_path: log_file(name) }
 }
 
+/// Windows gives a new process every inheritable handle its parent holds, and a program's own
+/// standard output is one of them. A runtime started in the background would then keep the
+/// caller's output pipe open for as long as it lives, so anything waiting for this program's
+/// output to end (a script, a terminal pipe, another program) would wait for the runtime too.
+/// Clearing the inherit flag on our own three standard handles prevents that. Children that are
+/// meant to share output are given their handles explicitly, so nothing else changes.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn keep_std_handles_private() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    let handles = [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ];
+    for handle in handles {
+        if !handle.is_null() {
+            // SAFETY: `handle` is one of this process's own standard handles, which stay valid for
+            // the life of the process. The call only clears a flag on it and has no other effect.
+            unsafe {
+                SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+/// Other systems replace the three standard descriptors in the child, so there is nothing to do.
+#[cfg(not(windows))]
+pub fn keep_std_handles_private() {}
+
 fn spawn_detached(name: &str, program: &Path, args: &[String], env: &[(String, String)]) -> Result<u32> {
+    keep_std_handles_private();
     let log_path = log_file(name);
     if let Some(parent) = log_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| RuntimeError::Other(e.to_string()))?;

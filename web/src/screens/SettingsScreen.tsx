@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { forgetPresets } from '../chat/Pickers';
 import { api, describeError, setToken } from '../lib/api';
-import { appStore, refreshStatus, setUi } from '../lib/app';
+import { appStore, effectiveScale, refreshStatus, setUi } from '../lib/app';
 import { useStore } from '../lib/store';
-import type { HfTokenStatus, Preset, ProviderConfig, SettingsResponse } from '../lib/types';
+import type { HfTokenStatus, Preset, ProviderConfig, RemoteLink, SettingsResponse } from '../lib/types';
 import { IconMoon, IconPlus, IconSun, IconTrash } from '../ui/icons';
-import { Banner, ConfirmDialog, CopyButton, ErrorBanner, SkeletonRows, Switch, toast, useLoad } from '../ui/primitives';
+import { Banner, ConfirmDialog, CopyButton, ErrorBanner, Skeleton, SkeletonRows, Switch, toast, useLoad } from '../ui/primitives';
 
 const PATH_LABELS: Record<string, string> = {
   data_dir: 'Data folder',
@@ -57,7 +57,15 @@ export function SettingsScreen() {
 
         <Appearance />
 
-        <Group title="Remote access" note="Off unless you switch it on">
+        <Group title="Use from your phone" note="Same Wi-Fi only">
+          {!data ? (
+            <SkeletonRows rows={3} />
+          ) : (
+            <PhoneAccess server={data.server} onToggle={(next) => save({ lan_access: next })} />
+          )}
+        </Group>
+
+        <Group title="Remote access over Tailscale" note="Off unless you switch it on">
           {!data ? (
             <SkeletonRows rows={2} />
           ) : (
@@ -177,6 +185,103 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
+// --- phone access on the home network ---------------------------------------------------------------
+
+function PhoneAccess(props: { server: SettingsResponse['server']; onToggle: (next: boolean) => Promise<boolean> }) {
+  const { server } = props;
+  const link = useLoad<RemoteLink>(() => api<RemoteLink>('/remote/link'));
+  const supported = server.lan_access !== undefined;
+  const enabled = Boolean(server.lan_access);
+  const listening = Boolean(link.data ? link.data.lan_listening : server.lan_listening);
+  const address = link.data ? link.data.lan_address : (server.lan_address ?? null);
+  const port = link.data?.port ?? server.port;
+  const reloadLink = link.reload;
+
+  useEffect(() => {
+    void reloadLink();
+  }, [enabled, reloadLink]);
+
+  if (!supported) {
+    return <p className="hint">This server does not offer local network access yet. Update Saraswati to use it from a phone.</p>;
+  }
+
+  return (
+    <div className="stack" data-testid="lan-card" data-listening={String(listening)}>
+      <div className="setting-row">
+        <div className="grow">
+          <strong>Local network access</strong>
+          <p className="hint">
+            Makes this PC answer on its home-network address, so a phone on the same Wi-Fi can open Saraswati. The
+            access token is still required. The connection is plain HTTP inside your network, so use it on a network
+            you trust.
+          </p>
+        </div>
+        <Switch
+          checked={enabled}
+          onChange={(next) => void props.onToggle(next)}
+          label="Local network access"
+          testId="lan-access"
+        />
+      </div>
+
+      {!address && (
+        <Banner kind="info" testId="lan-no-address">
+          This PC has no home-network address right now. Connect it to Wi-Fi or Ethernet, then open this screen again.
+        </Banner>
+      )}
+      {enabled && !listening && address && (
+        <Banner kind="warn" testId="lan-restart">
+          <strong>Restart Saraswati for this to take effect.</strong> The server starts listening on the network the
+          next time it starts.
+        </Banner>
+      )}
+      {!enabled && listening && (
+        <Banner kind="info" testId="lan-stays-on">
+          It is listening on the network now and stops the next time Saraswati starts
+          {server.lan_access === false ? ' (or it was started with the --lan option).' : '.'}
+        </Banner>
+      )}
+
+      {listening && (
+        <div className="lan">
+          <div className="lan-qr">
+            {link.data?.lan_qr_svg ? (
+              // Shown as an image from a data: address; the SVG is never put into the page as HTML.
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.data.lan_qr_svg)}`}
+                alt="QR code that opens Saraswati on a phone"
+                data-testid="lan-qr"
+              />
+            ) : (
+              <Skeleton height="100%" />
+            )}
+          </div>
+          <div className="lan-text">
+            <span className="label">Scan with the phone's camera, or open this address</span>
+            <span className="lan-address" data-testid="lan-address">
+              {address ? `http://${address}:${port}/` : 'unknown'}
+            </span>
+            <span className="hint">
+              The code and the copied link carry the access token, so anyone who has them can use Saraswati on your
+              network. The address above does not; opened by hand, it asks for the token.
+            </span>
+            <div className="row-wrap">
+              {link.data?.lan && <CopyButton text={link.data.lan} label="Copy link" quiet={false} testId="lan-copy" />}
+            </div>
+          </div>
+        </div>
+      )}
+      {link.error && <ErrorBanner message={`The phone link could not be read. ${link.error}`} onRetry={() => void link.reload()} />}
+
+      <p className="hint" data-testid="lan-firewall">
+        If the phone cannot connect, Windows Firewall is blocking it. Run <code>scripts\admin-lan.ps1</code> (in the
+        Saraswati project folder) once from an elevated PowerShell; this page cannot run it for you. On the phone,
+        "Add to Home Screen" keeps Saraswati as a full-screen app.
+      </p>
+    </div>
+  );
+}
+
 // --- appearance -----------------------------------------------------------------------------------
 
 function Appearance() {
@@ -234,6 +339,12 @@ function Appearance() {
             </button>
           ))}
         </div>
+        {Math.round(effectiveScale(ui.scale) * 100) < percent && (
+          <p className="hint" data-testid="scale-limited">
+            On this screen the size is held at {Math.round(effectiveScale(ui.scale) * 100)}% so that everything still
+            fits; the setting is kept for wider screens.
+          </p>
+        )}
         <p className="hint">
           Scales text, spacing and controls together. Around 200% to 300% is comfortable on a television across the
           room; the navigation shrinks to icons and panels stack when space runs out.

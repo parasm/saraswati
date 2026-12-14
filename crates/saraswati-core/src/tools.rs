@@ -81,6 +81,8 @@ impl ToolRegistry {
         registry.add(Arc::new(OpenTarget));
         registry.add(Arc::new(WebFetch));
         registry.add(Arc::new(SystemStatus));
+        registry.add(Arc::new(crate::apps::ListApps));
+        registry.add(Arc::new(crate::apps::LaunchApp));
         registry
     }
 
@@ -699,8 +701,9 @@ impl Tool for OpenTarget {
         ToolSpec {
             name: "open".into(),
             description:
-                "Open a web page in the browser, a file or folder from an allowed folder in its default \
-                          app, or an application by name. Needs the user's approval."
+                "Open a web page in the default browser, or a document or folder from an allowed folder in its \
+                          default app. To start a particular application (for example a specific browser), use \
+                          launch_app instead. Needs the user's approval."
                     .into(),
             parameters: json!({
                 "type": "object",
@@ -1297,11 +1300,12 @@ mod tests {
     #[test]
     fn registry_selects_by_set() {
         let registry = ToolRegistry::builtin();
-        assert_eq!(registry.sets(), ["files", "shell", "web", "system"]);
+        assert_eq!(registry.sets(), ["files", "shell", "web", "system", "apps"]);
         let names = |sets: &str| registry.select(sets).iter().map(|t| t.spec().name).collect::<Vec<_>>();
         assert_eq!(names("files"), ["read_file", "list_dir", "search_files", "write_file"]);
         assert_eq!(names("system, shell"), ["run_command", "system_status"]);
-        assert_eq!(names("all").len(), 8);
+        assert_eq!(names("all").len(), 10);
+        assert_eq!(names("apps"), ["list_apps", "launch_app"]);
         assert!(names("none").is_empty() && names("").is_empty());
     }
 

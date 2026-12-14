@@ -4,10 +4,19 @@ import path from 'node:path';
 import { startBackend, type Backend } from './backend';
 
 /** One backend per worker. A failed test restarts the worker, so its retry gets a fresh server. */
-export const test = base.extend<object, { backend: Backend }>({
+export const test = base.extend<object, { backend: Backend; lanBackend: Backend }>({
   backend: [
     async ({}, use) => {
       const backend = await startBackend();
+      await use(backend);
+      await backend.stop();
+    },
+    { scope: 'worker', timeout: 120_000 },
+  ],
+  // A second server started with `--lan`, only for the tests that ask for it.
+  lanBackend: [
+    async ({}, use) => {
+      const backend = await startBackend({ lan: true });
       await use(backend);
       await backend.stop();
     },

@@ -244,3 +244,36 @@ not installed).
   link. **Not verified:** an actual phone, because that needs the firewall rule.
 - **If the address changes** (the router hands out a new one), restart Saraswati and scan the
   new code. Reserving the address for this PC in the router avoids that.
+
+## D-016: Starting applications from a prompt is a native tool set, not a bolted-on agent (2026-12-14)
+
+- **Asked by the owner:** can the local model open Firefox at a URL, or start application X
+  and application Y, from a prompt; are there frameworks for this (OpenClaw was named)?
+- **What exists** (checked 2026-12-14): the Model Context Protocol is the common way to give a
+  model tools, and Saraswati is already an MCP client. Playwright MCP (playwright.dev/mcp)
+  drives a real browser, Firefox included, by reading the page structure. Windows-MCP
+  (github.com/CursorTouch/Windows-MCP) starts Start-menu apps and controls windows. OpenClaw
+  is a separate agent with its own gateway and third-party "skills"; it can use local Ollama
+  models, runs shell commands directly on the host, and its own documentation says to treat
+  third-party skills as untrusted code.
+- **Choice:** a small native tool set, `apps` (`crates/saraswati-core/src/apps.rs`), on by
+  default for new conversations:
+  - `list_apps {query?}`: the applications Windows lists in the Start menu, Store apps
+    included (138 on this PC). Read-only, runs without asking.
+  - `launch_app {app, url?, file?}`: starts one application by name. The name is matched
+    against the installed list ("firefox", "edge", "calc" all resolve). It may be handed
+    **one** http(s) address or **one** document from an allowed folder, never free-form
+    arguments. Asks for approval; "always allow" can be given per application.
+  Applications are started directly (the program file, or Windows' applications folder for
+  Store apps), with no shell.
+- **Why not OpenClaw:** it would be a second agent outside the permission layer, with its own
+  shell access and plug-in supply chain, duplicating what Saraswati now does. Nothing about
+  it is needed for "open this app" or "open this address".
+- **Why not only MCP:** for the two requests asked about, a native tool is smaller, needs no
+  extra runtime, and its approvals can be scoped per application. MCP remains the way to add
+  deeper control: `saraswati mcp add playwright --command npx --arg -y --arg @playwright/mcp@latest --arg --browser --arg firefox`
+  gives the model a browser it can click through (not installed here; every call would ask).
+- **Limits:** a Store app cannot be handed an address (it has no program file to pass it to);
+  shells and script hosts can be started but never handed anything; the tool does not close
+  applications, type into them or move windows (Sauron's window actions and Windows-MCP cover
+  those).

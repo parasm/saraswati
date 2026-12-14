@@ -98,12 +98,23 @@ trait (schema, `classify` for its permission tier, `run`) and is added in
 
 The Sauron launcher is wired in as the built-in MCP server `sauron` (see `docs/SAURON.md`).
 
+## Open applications from a prompt
+
+With the `apps` tool set on (it is by default), you can say "open Firefox at example.org" or
+"start Spotify and Notepad". The model finds the application in the installed list and asks to
+start it; you approve on the card. An application can be handed one web address or one
+document from an allowed folder, nothing else. To stop being asked for one application, choose
+"Always allow" on its card, or `saraswati config always-allow launch_app:spotify`.
+
+For a browser the model can actually click through (forms, buttons), add the Playwright MCP
+server: `saraswati mcp add playwright --command npx --arg -y --arg @playwright/mcp@latest --arg --browser --arg firefox`.
+
 ## What tools may do
 
 | Tier | Examples |
 |---|---|
-| Runs by itself | Reading, listing and searching inside the allowed folders; system status |
-| Asks first | Writing in the workspace, starting a program from the allowed list, opening a document, app or URL, fetching a web page, every MCP and Sauron tool |
+| Runs by itself | Reading, listing and searching inside the allowed folders; system status; listing installed applications |
+| Asks first | Writing in the workspace, starting a program from the allowed list, starting an application, opening a document or URL, fetching a web page, every MCP and Sauron tool |
 | Never | Anything outside the allowed folders; `.ssh`, `.env`, browser profiles and other secrets; `sudo`/`runas`; package and service managers; disk, boot and power commands; network listeners; Saraswati's own data |
 
 Defaults: read `Documents`, `Downloads` and this project folder; write `saraswati-workspace` in

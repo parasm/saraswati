@@ -142,6 +142,10 @@ function TokenGate() {
           </button>
           <span className="hint">The token is kept in this browser only.</span>
         </div>
+        <p className="hint">
+          On a phone: on the PC, open Settings, "Use from your phone", and scan the code or copy the link; the whole
+          link can be pasted here.
+        </p>
       </form>
     </div>
   );
@@ -151,7 +155,7 @@ function TokenGate() {
 
 function Shell() {
   const route = useRoute();
-  const { layout } = useLayout();
+  const { layout, phone } = useLayout();
   const [help, setHelp] = useState(false);
   const waiting = useStore(chatStore, waitingCount);
   useLive(6000);
@@ -231,7 +235,7 @@ function Shell() {
         {NAV.map((item) => (
           <a
             key={item.screen}
-            className="nav-item"
+            className={`nav-item${item.screen === 'lab' ? ' nav-extra' : ''}`}
             href={`#/${item.screen}`}
             aria-current={route.screen === item.screen ? 'page' : undefined}
             aria-label={item.label}
@@ -258,7 +262,7 @@ function Shell() {
         ))}
         <div className="nav-spacer" />
         <NavStatus />
-        <button type="button" className="nav-item" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (Ctrl+/)" data-testid="open-help">
+        <button type="button" className="nav-item nav-extra" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (Ctrl+/)" data-testid="open-help">
           <IconHelp />
           <span>Shortcuts</span>
           <kbd>?</kbd>
@@ -266,7 +270,7 @@ function Shell() {
       </nav>
 
       <main className="main">
-        {route.screen === 'chat' && <ChatScreen id={route.id} layout={layout} />}
+        {route.screen === 'chat' && <ChatScreen id={route.id} layout={layout} phone={phone} />}
         {route.screen === 'models' && <ModelsScreen />}
         {route.screen === 'machine' && <MachineScreen />}
         {route.screen === 'tools' && <ToolsScreen />}

@@ -11,9 +11,11 @@
     "pretest:ui": "npm run build",
     "test:ui": "playwright test --project=ui",
     "prescreenshots": "npm run build",
-    "screenshots": "playwright test --project=screenshots",
+    "screenshots": "playwright test --project=screenshots --project=phone-screenshots",
     "pretest:flows": "npm run build",
-    "test:flows": "playwright test --project=flows"
+    "test:flows": "playwright test --project=flows --project=phone",
+    "pretest:phone": "npm run build",
+    "test:phone": "playwright test --project=phone"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
